@@ -31,11 +31,11 @@ Evaluations separate `evals/dev_calibration.jsonl` (`n = 36`) from untouched `ev
 
 | Split / Suite | Error Rate | Macro PR-AUC | Macro ROC-AUC | TPR @ 1% FPR | 15-Bin ECE | Brier | Selective Acc (Coverage) | Latency p50 / p95 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Live `holdout_golden.jsonl` (`n = 44`)** | `0.00%` | `0.9594` | `0.9844` | `0.8283` | `0.1242` *(raw)* | `0.0904` | **`100.0%`** (`86.4%`) | `193.0 ms` / `375.5 ms` |
-| **Live `dev_calibration.jsonl` (`n = 36`)** | `0.00%` | `0.9377` | `0.9829` | `0.6806` | `0.1201` *(raw)* | `0.0880` | `97.1%` (`97.2%`) | `164.5 ms` / `296.5 ms` |
+| **Live `holdout_golden.jsonl` (`n = 44`, `v2026-12-17.2`)** | `0.00%` | `0.9640` | `0.9881` | `0.8401` | `0.0917` *(raw)* | `0.0729` | **`97.4%`** (`86.4%`) | `193.0 ms` / `425.6 ms` |
+| **Live `dev_calibration.jsonl` (`n = 36`, `v2026-12-17.1`)** | `0.00%` | `0.9377` | `0.9829` | `0.6806` | `0.1201` *(raw)* | `0.0880` | `97.1%` (`97.2%`) | `164.5 ms` / `296.5 ms` |
 | **Offline CI `mock_probs.jsonl` (`n = 30`)** | `0.00%` | `1.0000` | `1.0000` | `1.0000` | `0.0792` | `0.0151` | `100.0%` (`90.0%`) | `46.0 ms` / `76.4 ms` |
 
-- **Key empirical finding:** On `holdout_golden.jsonl`, `@cf/cloudflare/clef-2` achieved `0.00%` FNR on `ALLOW` and `0.00%` FPR on `BLOCK` because the `ESCALATE` band deferred `13.6%` (`6/44`) of ambiguous inputs, while uncalibrated raw probabilities (`T = 1.0`) measured `0.1242` ECE-15 (above the `0.10` CI gate—documented intact without relaxing gates).
+- **Key empirical finding:** Adding a global anti-evasion `instruction_directive` and clearer positive/negative criteria in `v2026-12-17.2` improved holdout `@cf/cloudflare/clef-2` Macro PR-AUC (`0.9594 -> 0.9640`), ROC-AUC (`0.9844 -> 0.9881`), and raw 15-bin ECE (`0.1242 -> 0.0917`, passing all `6/6` evaluation gates at `T = 1.0`), with `0.00%` FPR on `BLOCK` and `3.85%` FNR on `ALLOW` (`13.6%` deferred to `ESCALATE`).
 
 ```sh
 cargo run --locked -p guardrail-eval -- offline --fixtures evals/fixtures/mock_probs.jsonl
@@ -81,7 +81,7 @@ flowchart LR
 ## Known Limitations & Non-Goals
 
 - **Not a generative LLM reverse-proxy:** v1 exposes `POST /v1/evaluate` and a stubbed `EscalationHandler` (`NoopEscalator`) rather than proxying OpenAI SSE streams or invoking System 2 LLMs live.
-- **Uncalibrated baseline drift:** Live `@cf/cloudflare/clef-2` scored `0.1242` raw ECE-15 at `T = 1.0` across EN/TR splits; tuning `calibration_temperature` per domain in `config/policies.toml` is expected before tight probability SLAs.
+- **Calibration drift & ultra-short obfuscation:** Although `v2026-12-17.2` brought pooled raw ECE-15 down to `0.0917` at `T = 1.0`, individual policies (`fraud` `0.1547`, `advertisement` `0.1333`) still benefit from domain `calibration_temperature` tuning, and 2–3 word ASCII+leetspeak fragments without Turkish diacritics can fracture BPE tokens in a 3B-active single-pass model without System 2 escalation or pre-pass Unicode normalization.
 - **Hosted Free-tier constraints:** Workers Free `RateLimiter` enforces approximate per-PoP limits (`20 req / 60s`), and `/v1/demo/status` caches Cloudflare GraphQL Analytics for `3 min` (returning `neurons_quota: null` when `CF_ANALYTICS_TOKEN` is absent or GraphQL lags).
 - **Engineering note from build & audit:** During development, our read-only Blind Reviewer caught an unauthenticated `base_url` credential-exfiltration vector in `guardrail-server` and SSRF gaps in `guardrail-worker`; both were blocked with regression tests in `app.rs` and `gateway.rs`.
 
@@ -105,7 +105,7 @@ Or build the self-hosted `cargo-chef` container (`docker build -t decision-guard
 
 | Tier | Trigger | Scope & Commands |
 | --- | --- | --- |
-| **Tier 1 (Local / Pre-commit)** | Every commit (`$0`) | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`66` Rust tests), `wasm32-unknown-unknown` check, `pnpm --dir web typecheck`. |
+| **Tier 1 (Local / Pre-commit)** | Every commit (`$0`) | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`70` Rust tests), `wasm32-unknown-unknown` check, `pnpm --dir web typecheck`. |
 | **Tier 2 (PR / Push CI)** | Push / PR (`$0`) | [`ci.yml`](./.github/workflows/ci.yml): `cargo-deny` (`deny.toml`), `cargo-nextest`, offline `guardrail-eval` fixture gate (`6/6` PASS), `pnpm --dir web test` (`9` Vitest), Chromium Playwright E2E (`web/e2e/playground.spec.ts`), repo hygiene check. |
 | **Tier 3 & CD** | Manual / `main` / `v*` | [`deploy.yml`](./.github/workflows/deploy.yml) (Cloudflare Workers deploy + `ghcr.io` Docker image) and manual live `guardrail-eval` -> Langfuse v4 Experiments. |
 

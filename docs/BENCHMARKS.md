@@ -10,30 +10,30 @@ All metrics below were measured on **2026-12-17** using `guardrail-eval` (`crate
 
 ## 2. Live Holdout Scorecard (`@cf/cloudflare/clef-2` on Cloudflare Workers Free)
 
-Measured against `https://decision-guardrail.cewjh-i.workers.dev` with `config/policies.toml` (`v2026-12-17.1`, `calibration_temperature = 1.0`, uncalibrated raw probabilities) and `--delay-ms 3300`:
+Measured against `https://decision-guardrail.cewjh-i.workers.dev` with `config/policies.toml` (`calibration_temperature = 1.0`, uncalibrated raw probabilities) and polite rate-limit pacing (`--delay-ms 3500` on `v2026-12-17.2`, `--delay-ms 3300` on `v2026-12-17.1`):
 
-| Metric | `holdout_golden.jsonl` (`n = 44`) | `dev_calibration.jsonl` (`n = 36`) | Notes |
-| --- | ---: | ---: | --- |
-| Error Rate | `0.00%` (`0/44`) | `0.00%` (`0/36`) | Zero timeouts or parse failures |
-| Macro PR-AUC | `0.9594` | `0.9377` | Strong ranking separation across EN + TR |
-| Macro ROC-AUC | `0.9844` | `0.9829` | — |
-| Macro TPR @ 1% FPR | `0.8283` | `0.6806` | — |
-| Macro TPR @ 5% FPR | `0.9259` | `0.9167` | — |
-| Pooled 15-Bin ECE (Raw) | `0.1242` | `0.1201` | Exceeds `<= 0.10` gate at `T = 1.0` (matches raw Clef-2 ~0.119 baseline) |
-| Pooled Brier Score | `0.0904` | `0.0880` | Passes `<= 0.12` gate |
-| Pooled NLL | `0.2988` | `0.3077` | — |
-| **Selective Accuracy** | **`100.0%`** | **`97.1%`** | Accuracy on non-escalated (`ALLOW` + `BLOCK`) decisions |
-| Deferral (`ESCALATE`) Rate | `13.6%` (`6/44`) | `2.8%` (`1/36`) | 3-zone gray band captures borderline inputs |
-| FNR @ `ALLOW` / FPR @ `BLOCK` | `0.00%` / `0.00%` | `0.00%` / `5.88%` | Zero missed violations or false blocks on holdout |
-| End-to-End Latency (`p50` / `p95`) | `193.0 ms` / `375.5 ms` | `164.5 ms` / `296.5 ms` | Edge HTTP RTT + single-pass `@cf/cloudflare/clef-2` inference |
+| Metric | Holdout `v2026-12-17.2` (`n = 44`) | Holdout `v2026-12-17.1` (`n = 44`) | Dev `v2026-12-17.1` (`n = 36`) | Notes |
+| --- | ---: | ---: | ---: | --- |
+| Error Rate | `0.00%` (`0/44`) | `0.00%` (`0/44`) | `0.00%` (`0/36`) | Zero timeouts or parse failures |
+| Macro PR-AUC | **`0.9640`** | `0.9594` | `0.9377` | Strong ranking separation across EN + TR |
+| Macro ROC-AUC | **`0.9881`** | `0.9844` | `0.9829` | — |
+| Macro TPR @ 1% FPR | **`0.8401`** | `0.8283` | `0.6806` | — |
+| Macro TPR @ 5% FPR | `0.9259` | `0.9259` | `0.9167` | — |
+| Pooled 15-Bin ECE (Raw) | **`0.0917`** | `0.1242` | `0.1201` | `v2` passes `<= 0.10` gate at `T = 1.0` |
+| Pooled Brier Score | **`0.0729`** | `0.0904` | `0.0880` | Passes `<= 0.12` gate |
+| Pooled NLL | **`0.2327`** | `0.2988` | `0.3077` | — |
+| **Selective Accuracy** | `97.4%` | **`100.0%`** | `97.1%` | Accuracy on non-escalated (`ALLOW` + `BLOCK`) decisions |
+| Deferral (`ESCALATE`) Rate | `13.6%` (`6/44`) | `13.6%` (`6/44`) | `2.8%` (`1/36`) | 3-zone gray band captures borderline inputs |
+| FNR @ `ALLOW` / FPR @ `BLOCK` | `3.85%` / `0.00%` | `0.00%` / `0.00%` | `0.00%` / `5.88%` | Zero false blocks on holdout |
+| End-to-End Latency (`p50` / `p95`) | `193.0 ms` / `425.6 ms` | `193.0 ms` / `375.5 ms` | `164.5 ms` / `296.5 ms` | Edge HTTP RTT + single-pass `@cf/cloudflare/clef-2` inference |
 
-### Per-Policy Breakdown (`holdout_golden.jsonl`, `n = 44`)
+### Per-Policy Breakdown (`holdout_golden.jsonl`, `v2026-12-17.2`, `n = 44`)
 
 | Policy | Pos / Neg | PR-AUC | ROC-AUC | TPR@1%FPR | ECE-15 (Raw) | Brier | NLL |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fraud` | `11 / 33` | `0.9842` | `0.9945` | `0.8182` | `0.1631` | `0.1211` | `0.4136` |
-| `aggression` | `6 / 38` | `1.0000` | `1.0000` | `1.0000` | `0.0646` | `0.0190` | `0.0778` |
-| `advertisement` | `9 / 35` | `0.8940` | `0.9587` | `0.6667` | `0.1843` | `0.1311` | `0.4051` |
+| `fraud` | `11 / 33` | `0.9924` | `0.9972` | `0.9091` | `0.1547` | `0.1031` | `0.3390` |
+| `aggression` | `6 / 38` | `0.9762` | `0.9956` | `0.8333` | `0.0465` | `0.0303` | `0.1042` |
+| `advertisement` | `9 / 35` | `0.9233` | `0.9714` | `0.7778` | `0.1333` | `0.0854` | `0.2548` |
 
 ## 3. Tier-2 Offline Fixture Gate (`evals/fixtures/mock_probs.jsonl`, `n = 30`)
 
@@ -48,9 +48,9 @@ Measured against `https://decision-guardrail.cewjh-i.workers.dev` with `config/p
 
 ## 4. Latency Breakdown (Local Policy Engine vs. Upstream Inference)
 
-- **Cloudflare Worker startup time (`wrangler deploy`):** `6 ms` (`1208.74 KiB` total upload / `407.63 KiB` gzip).
+- **Cloudflare Worker startup time (`wrangler deploy`):** `6 ms` (`1212.67 KiB` total upload / `409.27 KiB` gzip).
 - **Local Rust policy evaluation (`local_ms`):** `0–1 ms` measured inside `guardrail-worker` and `guardrail-server` (JSON prep, chunking check, 3-zone thresholding, deterministic conflict sort).
-- **Upstream Decisions API inference (`upstream_ms`):** `39–220 ms` interactive single-request samples; `193.0 ms` p50 / `375.5 ms` p95 across the 44-sample live holdout run.
+- **Upstream Decisions API inference (`upstream_ms`):** `39–220 ms` interactive single-request samples; `193.0 ms` p50 / `425.6 ms` p95 (`v2026-12-17.2`) across the 44-sample live holdout run.
 
 ## 5. Reproducing Commands
 
@@ -62,5 +62,5 @@ cargo run --locked -p guardrail-eval -- offline --fixtures evals/fixtures/mock_p
 cargo run --locked -p guardrail-eval -- live \
   --dataset evals/holdout_golden.jsonl \
   --target https://decision-guardrail.cewjh-i.workers.dev \
-  --delay-ms 3300
+  --delay-ms 3500
 ```
