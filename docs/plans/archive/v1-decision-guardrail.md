@@ -256,10 +256,10 @@ enabled_by_default = true
 - [x] **Commit 7:** `feat(eval): add Rust calibration eval CLI, EN/TR golden datasets, and Langfuse v4 experiments`
   - Files: `crates/guardrail-eval/src/**`, `evals/**`
   - Proof: `cargo run -p guardrail-eval -- offline --fixtures evals/fixtures/mock_probs.jsonl` passes.
-- [ ] **Commit 8:** `docs(readme): add hiring-focused README, threat model, ADRs, benchmarks, and screenshots`
+- [x] **Commit 8:** `docs(readme): add hiring-focused README, threat model, ADRs, benchmarks, and screenshots`
   - Files: `README.md`, `docs/{THREAT_MODEL.md,BENCHMARKS.md,claim-evidence.md,adr/*,assets/*}`
   - Proof: CI hygiene check passes (zero local `file://` paths, zero secrets, zero hype words).
-- [ ] **Commit 9:** `chore(release): verify live deploy, run golden eval, archive active plan`
+- [x] **Commit 9:** `chore(release): verify live deploy, run golden eval, archive active plan`
   - Files: `docs/plans/archive/v1-decision-guardrail.md`, `docs/NOW.md`
   - Proof: Live `workers.dev` E2E (`0` console/HTTP `>=400` errors), live `guardrail-eval` run in Langfuse v4, GitHub repo pushed, full verify passes.
 
