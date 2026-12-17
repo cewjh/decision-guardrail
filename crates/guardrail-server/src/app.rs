@@ -528,6 +528,15 @@ async fn send_chunk_request(
     })?;
 
     if !status.is_success() {
+        if provider == ProviderKind::GeminiDecisions {
+            if let Some(refusal_out) = guardrail_core::providers::gemini::try_parse_safety_refusal(
+                status.as_u16(),
+                &body,
+                requested_policies,
+            ) {
+                return Ok(refusal_out);
+            }
+        }
         let scrubbed = scrub_secret(&body, api_key);
         let snippet: String = scrubbed.chars().take(256).collect();
         tracing::warn!(
@@ -1077,5 +1086,69 @@ mod tests {
         assert_eq!(body.winning_policy.as_deref(), Some("unsafe_action"));
         assert_eq!(body.policies.len(), 1);
         assert_eq!(body.policies[0].id, "unsafe_action");
+    }
+
+    #[tokio::test]
+    async fn gemini_safety_filter_http_400_fails_closed_as_refused() {
+        let secret_key = "test-gemini-key";
+
+        let upstream = Router::new().route(
+            "/v1beta/decisions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({
+                        "error": {
+                            "code": "safety",
+                            "message": "Request blocked due to safety violations"
+                        }
+                    })),
+                )
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, upstream).await.unwrap();
+        });
+
+        let app = build_router(test_state(ServerConfig::default()), None);
+        let payload = json!({
+            "input": "unsafe content blocked by upstream safety filter",
+            "provider": "gemini_decisions",
+            "base_url": format!("http://{addr}/v1beta/decisions")
+        });
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/evaluate")
+                    .header("Content-Type", "application/json")
+                    .header("X-Decision-Api-Key", secret_key)
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        let raw_bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let raw_text = String::from_utf8(raw_bytes.to_vec()).unwrap();
+        assert!(
+            !raw_text.contains(secret_key),
+            "BYOK key must never appear in HTTP response"
+        );
+
+        let parsed: EvaluationResponse = serde_json::from_str(&raw_text).unwrap();
+        assert_ne!(parsed.verdict, Verdict::Allow);
+        assert_eq!(parsed.verdict, Verdict::Block);
+        assert!(parsed.meta.byok);
+        assert!(!parsed.policies.is_empty());
+        assert!(parsed
+            .policies
+            .iter()
+            .all(|p| p.status == PolicyStatus::Refused && p.verdict != Verdict::Allow));
     }
 }

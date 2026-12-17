@@ -176,18 +176,11 @@ impl PreparedQuestions {
                 "state": input,
                 "questions": self.questions_json,
             }),
-            ProviderKind::GeminiDecisions => {
-                let wire_model = if model.starts_with("models/") {
-                    model.to_owned()
-                } else {
-                    format!("models/{model}")
-                };
-                json!({
-                    "model": wire_model,
-                    "input": input,
-                    "questions": self.questions_json,
-                })
-            }
+            ProviderKind::GeminiDecisions => json!({
+                "model": crate::providers::gemini::normalize_model(model),
+                "input": input,
+                "questions": self.questions_json,
+            }),
             ProviderKind::OpenaiDecisions => json!({
                 "model": model,
                 "input": input,
@@ -568,6 +561,16 @@ mod tests {
             .as_str()
             .unwrap()
             .contains(cfg.engine.instruction_directive.as_deref().unwrap()));
+
+        let gemini_q = PreparedQuestions::new(ProviderKind::GeminiDecisions, &active);
+        for input_model in ["gemini-decision-2", "models/gemini-decision-2"] {
+            let gemini_body = gemini_q
+                .build_request_body(input_model, "test input")
+                .unwrap();
+            let gemini_val: Value = serde_json::from_str(&gemini_body).unwrap();
+            assert_eq!(gemini_val["model"], "gemini-decision-2");
+            assert_eq!(gemini_val["input"], "test input");
+        }
     }
 
     #[test]

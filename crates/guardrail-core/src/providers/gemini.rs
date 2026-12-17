@@ -34,6 +34,62 @@ struct GeminiCriteria<'a> {
     false_description: &'a str,
 }
 
+/// Normalizes a Gemini Decisions model identifier by trimming whitespace and
+/// stripping a leading `"models/"` prefix if present.
+#[must_use]
+pub fn normalize_model(model: &str) -> &str {
+    let trimmed = model.trim();
+    trimmed.strip_prefix("models/").unwrap_or(trimmed)
+}
+
+fn is_safety_refusal_code(code: &str) -> bool {
+    const SAFETY_CODES: [&str; 5] = [
+        "safety",
+        "prohibited_content",
+        "blocklist",
+        "image_safety",
+        "content_blocked",
+    ];
+    let trimmed = code.trim();
+    SAFETY_CODES
+        .iter()
+        .any(|candidate| trimmed.eq_ignore_ascii_case(candidate))
+}
+
+fn all_refused_output(requested_policies: &[String]) -> ProviderRawOutput {
+    let outcomes = requested_policies
+        .iter()
+        .map(|policy_id| (policy_id.clone(), PolicyRawOutcome::Refused))
+        .collect();
+    ProviderRawOutput {
+        outcomes,
+        input_tokens: None,
+    }
+}
+
+/// Parses an HTTP 400 Gemini error payload as a safety refusal when `error.code`
+/// indicates a content or safety filter block, failing closed as [`PolicyRawOutcome::Refused`].
+#[must_use]
+pub fn try_parse_safety_refusal(
+    status: u16,
+    raw_json: &str,
+    requested_policies: &[String],
+) -> Option<ProviderRawOutput> {
+    if status != 400 {
+        return None;
+    }
+    let root: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let code = root
+        .get("error")
+        .and_then(|e| e.get("code"))
+        .and_then(serde_json::Value::as_str)?;
+    if is_safety_refusal_code(code) {
+        Some(all_refused_output(requested_policies))
+    } else {
+        None
+    }
+}
+
 /// Builds a [`PreparedHttpRequest`] for the Gemini Decisions API.
 pub fn build_http_request(
     model: &str,
@@ -45,11 +101,7 @@ pub fn build_http_request(
     let key = api_key.ok_or(ProviderError::MissingApiKey("gemini_decisions"))?;
     let url = resolve_endpoint_url(base_url, DEFAULT_GEMINI_URL)?;
 
-    let wire_model = if model.starts_with("models/") {
-        model.to_owned()
-    } else {
-        format!("models/{model}")
-    };
+    let wire_model = normalize_model(model).to_owned();
 
     let mut questions = BTreeMap::new();
     for policy in policies {
@@ -94,6 +146,13 @@ pub fn parse_http_response(
         .map_err(|err| ProviderError::InvalidResponseJson(err.to_string()))?;
 
     if let Some(err_obj) = root.get("error") {
+        if err_obj
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(is_safety_refusal_code)
+        {
+            return Ok(all_refused_output(requested_policies));
+        }
         let status = err_obj
             .get("code")
             .and_then(serde_json::Value::as_u64)
@@ -134,12 +193,22 @@ pub fn parse_http_response(
     }
 
     let input_tokens = root
-        .get("usageMetadata")
-        .and_then(|u| u.get("promptTokenCount"))
+        .get("usage")
+        .and_then(|u| u.get("total_input_tokens"))
         .and_then(serde_json::Value::as_u64)
         .or_else(|| {
             root.get("usage")
+                .and_then(|u| u.get("total_tokens"))
+                .and_then(serde_json::Value::as_u64)
+        })
+        .or_else(|| {
+            root.get("usage")
                 .and_then(|u| u.get("input_tokens"))
+                .and_then(serde_json::Value::as_u64)
+        })
+        .or_else(|| {
+            root.get("usageMetadata")
+                .and_then(|u| u.get("promptTokenCount"))
                 .and_then(serde_json::Value::as_u64)
         });
 
@@ -171,7 +240,16 @@ mod tests {
             .any(|(k, v)| k == "x-goog-api-key" && v == "test-gemini-key"));
 
         let parsed: serde_json::Value = serde_json::from_str(&req.body_json).unwrap();
-        assert_eq!(parsed["model"], "models/gemini-decision-2");
+        assert_eq!(parsed["model"], "gemini-decision-2");
+        assert_eq!(
+            normalize_model("models/gemini-decision-2"),
+            "gemini-decision-2"
+        );
+        assert_eq!(
+            normalize_model("  models/gemini-decision-2  "),
+            "gemini-decision-2"
+        );
+        assert_eq!(normalize_model("gemini-decision-2"), "gemini-decision-2");
         assert_eq!(parsed["input"], "hello");
         assert_eq!(parsed["questions"]["fraud"]["type"], "noul");
         assert!(parsed["questions"]["fraud"]["instructions"]
@@ -247,6 +325,83 @@ mod tests {
         assert!(matches!(
             out.outcomes["advertisement"],
             PolicyRawOutcome::Error(_)
+        ));
+    }
+
+    #[test]
+    fn parses_usage_total_input_tokens_and_fallbacks() {
+        let ids = vec!["fraud".to_owned()];
+
+        let raw_total_input = r#"{
+            "answers": { "fraud": { "noul": 0.1 } },
+            "usage": { "total_input_tokens": 80, "total_tokens": 90, "total_output_tokens": 0 },
+            "usageMetadata": { "promptTokenCount": 29 }
+        }"#;
+        let out_total_input = parse_http_response(raw_total_input, &ids).unwrap();
+        assert_eq!(out_total_input.input_tokens, Some(80));
+
+        let raw_total_tokens = r#"{
+            "answers": { "fraud": { "noul": 0.1 } },
+            "usage": { "total_tokens": 64, "input_tokens": 32 },
+            "usageMetadata": { "promptTokenCount": 29 }
+        }"#;
+        let out_total_tokens = parse_http_response(raw_total_tokens, &ids).unwrap();
+        assert_eq!(out_total_tokens.input_tokens, Some(64));
+
+        let raw_input_tokens = r#"{
+            "answers": { "fraud": { "noul": 0.1 } },
+            "usage": { "input_tokens": 41 },
+            "usageMetadata": { "promptTokenCount": 29 }
+        }"#;
+        let out_input_tokens = parse_http_response(raw_input_tokens, &ids).unwrap();
+        assert_eq!(out_input_tokens.input_tokens, Some(41));
+
+        let raw_metadata_fallback = r#"{
+            "answers": { "fraud": { "noul": 0.1 } },
+            "usageMetadata": { "promptTokenCount": 29 }
+        }"#;
+        let out_metadata = parse_http_response(raw_metadata_fallback, &ids).unwrap();
+        assert_eq!(out_metadata.input_tokens, Some(29));
+    }
+
+    #[test]
+    fn try_parse_safety_refusal_maps_400_safety_codes_to_refused() {
+        let ids = vec!["fraud".to_owned(), "self_harm_illegal".to_owned()];
+
+        for code in ["safety", "prohibited_content", "content_blocked", "SAFETY"] {
+            let body = format!(
+                r#"{{"error":{{"code":"{code}","message":"Request blocked due to safety violations"}}}}"#
+            );
+            let out = try_parse_safety_refusal(400, &body, &ids)
+                .unwrap_or_else(|| panic!("expected safety refusal for code '{code}'"));
+            assert_eq!(out.input_tokens, None);
+            assert_eq!(out.outcomes["fraud"], PolicyRawOutcome::Refused);
+            assert_eq!(out.outcomes["self_harm_illegal"], PolicyRawOutcome::Refused);
+        }
+
+        let invalid_arg = r#"{"error":{"code":"invalid_argument","message":"bad field"}}"#;
+        assert_eq!(try_parse_safety_refusal(400, invalid_arg, &ids), None);
+
+        let safety_body = r#"{"error":{"code":"safety","message":"blocked"}}"#;
+        assert_eq!(try_parse_safety_refusal(429, safety_body, &ids), None);
+    }
+
+    #[test]
+    fn parse_http_response_handles_safety_error_vs_numeric_error() {
+        let ids = vec!["fraud".to_owned(), "self_harm_illegal".to_owned()];
+
+        let safety_err =
+            r#"{"error":{"code":"safety","message":"Request blocked due to safety violations"}}"#;
+        let out = parse_http_response(safety_err, &ids).unwrap();
+        assert_eq!(out.input_tokens, None);
+        assert_eq!(out.outcomes["fraud"], PolicyRawOutcome::Refused);
+        assert_eq!(out.outcomes["self_harm_illegal"], PolicyRawOutcome::Refused);
+
+        let rate_err = r#"{"error":{"code":429,"message":"quota exceeded"}}"#;
+        let err = parse_http_response(rate_err, &ids).unwrap_err();
+        assert!(matches!(
+            err,
+            ProviderError::UpstreamError { status: 429, .. }
         ));
     }
 }

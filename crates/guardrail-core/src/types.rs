@@ -79,7 +79,7 @@ impl FailureAction {
 pub enum ProviderKind {
     /// Cloudflare Workers AI Clef (`@cf/cloudflare/clef-2`, `clef-flash`).
     CloudflareClef,
-    /// Google Gemini Decisions API (`models/gemini-decision-2`).
+    /// Google Gemini Decisions API (`gemini-decision-2`).
     GeminiDecisions,
     /// OpenAI Decisions API (`gpt-6-luna`).
     OpenaiDecisions,
@@ -107,7 +107,7 @@ impl ProviderKind {
     pub const fn default_model(self) -> &'static str {
         match self {
             Self::CloudflareClef => "@cf/cloudflare/clef-2",
-            Self::GeminiDecisions => "models/gemini-decision-2",
+            Self::GeminiDecisions => "gemini-decision-2",
             Self::OpenaiDecisions => "gpt-6-luna",
             Self::SystemOne => "jev-1.16.0",
             Self::Mock => "mock-decision-v1",
