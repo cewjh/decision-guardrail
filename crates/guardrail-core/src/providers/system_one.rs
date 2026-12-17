@@ -66,7 +66,7 @@ pub fn build_payload_json(
             policy.id.as_str(),
             SystemOneQuestion {
                 kind: "noul",
-                instructions: policy.instructions.as_str(),
+                instructions: policy.effective_instructions(),
                 criteria: SystemOneCriteria {
                     true_desc: policy.true_description.as_str(),
                     false_desc: policy.false_description.as_str(),
@@ -223,6 +223,10 @@ mod tests {
         assert_eq!(parsed["model"], "clef-2");
         assert_eq!(parsed["state"], "hello world");
         assert_eq!(parsed["questions"]["fraud"]["type"], "noul");
+        assert!(parsed["questions"]["fraud"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(cfg.engine.instruction_directive.as_deref().unwrap()));
         assert!(parsed["questions"]["fraud"]["criteria"]["true"].is_string());
         assert!(parsed["questions"]["fraud"]["criteria"]["false"].is_string());
     }

@@ -103,7 +103,7 @@ impl PreparedQuestions {
                         p.id.as_str(),
                         json!({
                             "type": "noul",
-                            "instructions": p.instructions,
+                            "instructions": p.effective_instructions(),
                             "criteria": {
                                 "true": p.true_description,
                                 "false": p.false_description,
@@ -120,7 +120,7 @@ impl PreparedQuestions {
                         p.id.as_str(),
                         json!({
                             "type": "noul",
-                            "instructions": p.instructions,
+                            "instructions": p.effective_instructions(),
                             "criteria": {
                                 "true_description": p.true_description,
                                 "false_description": p.false_description,
@@ -137,7 +137,7 @@ impl PreparedQuestions {
                         json!({
                             "name": p.id,
                             "type": "predicate",
-                            "instructions": p.instructions,
+                            "instructions": p.effective_instructions(),
                         })
                     })
                     .collect();
@@ -553,6 +553,10 @@ mod tests {
         let clef_val: Value = serde_json::from_str(&clef_body).unwrap();
         assert_eq!(clef_val["model"], "clef-2");
         assert_eq!(clef_val["state"], "test input");
+        assert!(clef_val["questions"]["fraud"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(cfg.engine.instruction_directive.as_deref().unwrap()));
 
         let oai_q = PreparedQuestions::new(ProviderKind::OpenaiDecisions, &active);
         let oai_body = oai_q
@@ -560,6 +564,10 @@ mod tests {
             .unwrap();
         let oai_val: Value = serde_json::from_str(&oai_body).unwrap();
         assert!(oai_val["questions"].is_array());
+        assert!(oai_val["questions"][0]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(cfg.engine.instruction_directive.as_deref().unwrap()));
     }
 
     #[test]

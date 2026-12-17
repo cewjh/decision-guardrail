@@ -57,7 +57,7 @@ pub fn build_http_request(
             policy.id.as_str(),
             GeminiQuestion {
                 kind: "noul",
-                instructions: policy.instructions.as_str(),
+                instructions: policy.effective_instructions(),
                 criteria: GeminiCriteria {
                     true_description: policy.true_description.as_str(),
                     false_description: policy.false_description.as_str(),
@@ -174,6 +174,10 @@ mod tests {
         assert_eq!(parsed["model"], "models/gemini-decision-2");
         assert_eq!(parsed["input"], "hello");
         assert_eq!(parsed["questions"]["fraud"]["type"], "noul");
+        assert!(parsed["questions"]["fraud"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(cfg.engine.instruction_directive.as_deref().unwrap()));
         assert!(parsed["questions"]["fraud"]["criteria"]["true_description"].is_string());
         assert!(parsed["questions"]["fraud"]["criteria"]["false_description"].is_string());
     }

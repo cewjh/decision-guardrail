@@ -44,7 +44,7 @@ pub fn build_http_request(
         .map(|policy| OpenAiQuestion {
             name: policy.id.as_str(),
             kind: "predicate",
-            instructions: policy.instructions.as_str(),
+            instructions: policy.effective_instructions(),
         })
         .collect();
 
@@ -162,6 +162,10 @@ mod tests {
         assert_eq!(arr.len(), 3);
         assert_eq!(arr[0]["name"], "fraud");
         assert_eq!(arr[0]["type"], "predicate");
+        assert!(arr[0]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(cfg.engine.instruction_directive.as_deref().unwrap()));
     }
 
     #[test]

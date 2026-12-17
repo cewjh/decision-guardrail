@@ -623,7 +623,7 @@ mod tests {
         let health: HealthResponse = json_body(health_resp).await;
         assert_eq!(health.status, "ok");
         assert_eq!(health.service, "decision-guardrail");
-        assert_eq!(health.policy_version, "2026-12-17.1");
+        assert_eq!(health.policy_version, "2026-12-17.2");
 
         let pol_resp = app
             .oneshot(
@@ -636,7 +636,7 @@ mod tests {
             .unwrap();
         assert_eq!(pol_resp.status(), StatusCode::OK);
         let policies: PoliciesResponse = json_body(pol_resp).await;
-        assert_eq!(policies.version, "2026-12-17.1");
+        assert_eq!(policies.version, "2026-12-17.2");
         assert_eq!(policies.policies.len(), 3);
         assert_eq!(policies.policies[0].id, "fraud");
     }
@@ -897,13 +897,13 @@ mod tests {
             .await
             .unwrap();
         let health: HealthResponse = json_body(health_resp).await;
-        assert_eq!(health.policy_version, "2026-12-17.1");
+        assert_eq!(health.policy_version, "2026-12-17.2");
 
         // Valid reload updates version immediately
-        let updated_toml = REPO_POLICIES_TOML.replace("2026-12-17.1", "2026-12-17.2");
+        let updated_toml = REPO_POLICIES_TOML.replace("2026-12-17.2", "2026-12-17.3");
         assert_eq!(
             store.reload_from_str(&updated_toml).unwrap(),
-            "2026-12-17.2"
+            "2026-12-17.3"
         );
 
         let health_resp_2 = app
@@ -916,7 +916,7 @@ mod tests {
             .await
             .unwrap();
         let health_2: HealthResponse = json_body(health_resp_2).await;
-        assert_eq!(health_2.policy_version, "2026-12-17.2");
+        assert_eq!(health_2.policy_version, "2026-12-17.3");
     }
 
     #[tokio::test]

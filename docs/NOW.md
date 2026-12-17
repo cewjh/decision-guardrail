@@ -1,12 +1,12 @@
 # NOW — Current Workspace State
 
 - **Last updated:** 2026-12-17
-- **Current milestone:** v1.0 Complete & Live on Cloudflare Workers Free (`https://decision-guardrail.cewjh-i.workers.dev`); active plan archived.
+- **Current milestone:** Policy v2026-12-17.2 live on Cloudflare Workers Free (`https://decision-guardrail.cewjh-i.workers.dev`) & GitHub (`cewjh/decision-guardrail`); holdout eval Macro PR-AUC `0.9640`, ECE-15 `0.0917` (6/6 gates PASS).
 
 ## Next, in Order
-1. Create GitHub repository `cewjh/decision-guardrail` (if not pushed yet) and configure optional GitHub Actions secrets (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `LANGFUSE_*`, `DECISION_API_KEY`) for automated CD & live evals.
-2. Optionally add `CF_ANALYTICS_TOKEN` (`Account Analytics Read` + `Workers AI Read`) and `CF_ACCOUNT_ID` Worker secrets to enable live daily Neurons quota in `/v1/demo/status`.
-3. Optional v2 follow-up: fit per-policy `calibration_temperature` in `config/policies.toml` on `evals/dev_calibration.jsonl` to bring raw `0.1242` Clef-2 ECE-15 below `0.10`.
+1. Add optional `CLOUDFLARE_API_TOKEN` GitHub secret to enable automated Cloudflare CD in `.github/workflows/deploy.yml` (currently `CLOUDFLARE_ACCOUNT_ID` and `LANGFUSE_*` are set).
+2. Optionally add `CF_ANALYTICS_TOKEN` (`Account Analytics Read` + `Workers AI Read`) Worker secret to display live daily Neurons quota in `/v1/demo/status`.
+3. Optional follow-up: lightweight Unicode/homoglyph normalization pre-pass or larger model routing for ultra-short ASCII+leetspeak edge cases (`"anani s1k1m"`).
 
 ## Locked Decisions
 - **Product & UI:** English UI, Graphite Dark (`#09090B` / `#111114`), 3-second TTV single-screen Playground, collapsed 3-tab Developer Drawer (What-If Threshold Simulator, BYOK & Provider Selector, API Inspector), declarative `config/policies.toml` (`fraud`, `aggression`, `advertisement`).

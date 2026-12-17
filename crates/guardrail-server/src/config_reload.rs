@@ -166,7 +166,7 @@ mod tests {
         fs::write(&file, REPO_POLICIES_TOML).unwrap();
 
         let store = PolicyStore::load(&file).unwrap();
-        assert_eq!(store.snapshot().version, "2026-12-17.1");
+        assert_eq!(store.snapshot().version, "2026-12-17.2");
 
         // Write invalid TOML and attempt reload
         fs::write(
@@ -175,10 +175,10 @@ mod tests {
         )
         .unwrap();
         assert!(store.reload().is_err());
-        assert_eq!(store.snapshot().version, "2026-12-17.1");
+        assert_eq!(store.snapshot().version, "2026-12-17.2");
 
         // Write valid updated TOML and reload
-        let updated = REPO_POLICIES_TOML.replace("2026-12-17.1", "2026-12-17.9");
+        let updated = REPO_POLICIES_TOML.replace("2026-12-17.2", "2026-12-17.9");
         fs::write(&file, updated).unwrap();
         assert_eq!(store.reload().unwrap(), "2026-12-17.9");
         assert_eq!(store.snapshot().version, "2026-12-17.9");

@@ -159,6 +159,7 @@ mod tests {
             on_refusal: FailureAction::Escalate,
             on_error: FailureAction::Block,
             enabled_by_default: true,
+            resolved_instructions: None,
         }
     }
 

@@ -28,6 +28,9 @@ pub struct EngineConfig {
     pub chunk_overlap: usize,
     /// Maximum concurrent chunk dispatches allowed by native/async callers.
     pub max_concurrent_chunks: usize,
+    /// Optional global anti-evasion/cross-lingual directive appended to each policy's instructions.
+    #[serde(default)]
+    pub instruction_directive: Option<String>,
 }
 
 /// Declarative definition for a single guardrail policy predicate.
@@ -60,6 +63,19 @@ pub struct PolicySpec {
     pub on_error: FailureAction,
     /// Whether this policy is active when callers omit `policies` in `POST /v1/evaluate`.
     pub enabled_by_default: bool,
+    /// Policy instructions with any engine-level `instruction_directive` applied.
+    #[serde(skip)]
+    pub(crate) resolved_instructions: Option<String>,
+}
+
+impl PolicySpec {
+    /// Returns the outbound predicate instructions, including any global engine directive.
+    #[must_use]
+    pub fn effective_instructions(&self) -> &str {
+        self.resolved_instructions
+            .as_deref()
+            .unwrap_or(self.instructions.as_str())
+    }
 }
 
 /// Errors produced when parsing, validating, or selecting policies.
@@ -122,8 +138,17 @@ pub enum ConfigError {
 impl PoliciesConfig {
     /// Parses and validates a [`PoliciesConfig`] from a TOML string.
     pub fn from_toml_str(raw: &str) -> Result<Self, ConfigError> {
-        let cfg: Self = toml::from_str(raw)?;
+        let mut cfg: Self = toml::from_str(raw)?;
         cfg.validate()?;
+        if let Some(dir) = cfg.engine.instruction_directive.as_deref() {
+            let dir = dir.trim();
+            for policy in &mut cfg.policies {
+                let base = policy.instructions.trim_end();
+                if !base.ends_with(dir) {
+                    policy.resolved_instructions = Some(format!("{base} {dir}"));
+                }
+            }
+        }
         Ok(cfg)
     }
 
@@ -147,6 +172,13 @@ impl PoliciesConfig {
             return Err(ConfigError::InvalidEngineConfig(
                 "chunk_overlap must be strictly less than max_input_chars",
             ));
+        }
+        if let Some(dir) = &self.engine.instruction_directive {
+            if dir.trim().is_empty() {
+                return Err(ConfigError::InvalidEngineConfig(
+                    "instruction_directive must not be blank when set",
+                ));
+            }
         }
 
         if self.policies.is_empty() {
@@ -288,11 +320,64 @@ mod tests {
     fn repo_policies_toml_parses_and_validates() {
         let cfg = PoliciesConfig::from_toml_str(REPO_POLICIES_TOML)
             .expect("config/policies.toml must be valid");
-        assert_eq!(cfg.version, "2026-12-17.1");
+        assert_eq!(cfg.version, "2026-12-17.2");
         assert_eq!(cfg.policies.len(), 3);
         assert_eq!(cfg.engine.max_input_chars, 24000);
         assert_eq!(cfg.engine.chunk_overlap, 2000);
         assert_eq!(cfg.engine.max_concurrent_chunks, 8);
+        assert!(cfg.engine.instruction_directive.is_some());
+    }
+
+    #[test]
+    fn instruction_directive_applies_to_all_policies_and_supports_omission() {
+        let cfg = PoliciesConfig::from_toml_str(REPO_POLICIES_TOML).unwrap();
+        let dir = cfg
+            .engine
+            .instruction_directive
+            .as_deref()
+            .expect("directive present");
+        for policy in &cfg.policies {
+            assert!(!policy.instructions.contains(dir));
+            assert!(policy.effective_instructions().ends_with(dir));
+            assert!(policy
+                .effective_instructions()
+                .starts_with(policy.instructions.trim_end()));
+        }
+
+        let without_dir = r#"
+version = "2026-12-17.2"
+[engine]
+max_input_chars = 1000
+chunk_overlap = 100
+max_concurrent_chunks = 2
+[[policies]]
+id = "fraud"
+label = "Fraud"
+description = "Fraud"
+instructions = "Is this fraud?"
+true_description = "Fraud"
+false_description = "Benign"
+escalate_min = 0.35
+block_min = 0.72
+priority = 100
+calibration_temperature = 1.0
+on_refusal = "escalate"
+on_error = "block"
+enabled_by_default = true
+"#;
+        let parsed_no_dir = PoliciesConfig::from_toml_str(without_dir).unwrap();
+        assert_eq!(parsed_no_dir.engine.instruction_directive, None);
+        assert_eq!(
+            parsed_no_dir.policies[0].effective_instructions(),
+            "Is this fraud?"
+        );
+
+        let blank_dir = without_dir.replace(
+            "max_concurrent_chunks = 2",
+            "max_concurrent_chunks = 2\ninstruction_directive = \"   \"",
+        );
+        let err = PoliciesConfig::from_toml_str(&blank_dir).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidEngineConfig(_)));
     }
 
     #[test]

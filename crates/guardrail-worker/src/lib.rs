@@ -361,7 +361,7 @@ mod tests {
         let cfg = load_policies().expect("compiled policies.toml must be valid");
         let public = cfg.to_public_response();
         assert_eq!(public.policies.len(), 3);
-        assert_eq!(public.version, "2026-12-17.1");
+        assert_eq!(public.version, "2026-12-17.2");
     }
 
     #[test]
