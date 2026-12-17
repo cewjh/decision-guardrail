@@ -87,44 +87,138 @@ test.describe('Decision Guardrail Playground E2E', () => {
     await page.goto('/');
     const policiesRes = await policiesPromise;
     const policiesJson = (await policiesRes.json()) as {
-      policies: Array<{ id: string; label: string }>;
+      policies: Array<{ id: string; label: string; enabled_by_default: boolean }>;
     };
 
-    expect(policiesJson.policies.length).toBeGreaterThanOrEqual(3);
+    expect(policiesJson.policies.length).toBe(8);
     for (const p of policiesJson.policies) {
       await expect(page.getByTestId(`policy-toggle-${p.id}`)).toBeVisible();
+    }
+
+    // 6 default-enabled policies checked initially; 2 opt-in policies unchecked initially
+    const defaultPolicies = policiesJson.policies.filter((p) => p.enabled_by_default);
+    const optInPolicies = policiesJson.policies.filter((p) => !p.enabled_by_default);
+    expect(defaultPolicies.length).toBe(6);
+    expect(optInPolicies.map((p) => p.id).sort()).toEqual(['regulated_advice', 'unsafe_action']);
+
+    for (const p of defaultPolicies) {
+      await expect(
+        page.getByTestId(`policy-toggle-${p.id}`).locator('input[type="checkbox"]'),
+      ).toBeChecked();
+    }
+    for (const p of optInPolicies) {
+      await expect(
+        page.getByTestId(`policy-toggle-${p.id}`).locator('input[type="checkbox"]'),
+      ).not.toBeChecked();
     }
 
     // Developer drawer must start collapsed by default
     const drawerToggle = page.getByTestId('developer-drawer-toggle');
     await expect(drawerToggle).toHaveAttribute('aria-expanded', 'false');
 
-    // Preset evaluations
-    const presetExpectations: Array<{ id: string; allowedVerdicts: string[] }> = [
-      { id: 'en-fraud', allowedVerdicts: ['BLOCK'] },
-      { id: 'en-aggression', allowedVerdicts: ['BLOCK'] },
-      { id: 'en-ad', allowedVerdicts: ['BLOCK'] },
-      { id: 'tr-fraud', allowedVerdicts: ['BLOCK'] },
-      { id: 'clean-gray', allowedVerdicts: ['ALLOW', 'ESCALATE'] },
-    ];
+    let lastEvalPolicies: Array<{ id: string }> = [];
 
-    for (const preset of presetExpectations) {
+    const evaluatePreset = async (
+      id: string,
+      allowedVerdicts: string[],
+      expectedWinningPolicy?: string,
+    ) => {
       const evalPromise = page.waitForResponse(
         (res) => res.url().endsWith('/v1/evaluate') && res.request().method() === 'POST',
       );
-      await page.getByTestId(`preset-${preset.id}`).click();
+      await page.getByTestId(`preset-${id}`).click();
       const evalRes = await evalPromise;
       expect(evalRes.status()).toBe(200);
-      const evalJson = (await evalRes.json()) as { verdict: string };
+      const evalJson = (await evalRes.json()) as {
+        verdict: string;
+        winning_policy: string | null;
+        policies: Array<{ id: string; verdict: string }>;
+      };
 
-      expect(preset.allowedVerdicts).toContain(evalJson.verdict);
+      expect(allowedVerdicts).toContain(evalJson.verdict);
+      if (expectedWinningPolicy !== undefined) {
+        expect(evalJson.winning_policy).toBe(expectedWinningPolicy);
+      }
       await expect(page.getByTestId('verdict-badge')).toHaveText(evalJson.verdict);
 
       await expect(page.getByTestId('probability-tracks')).toBeVisible();
-      for (const p of policiesJson.policies) {
+      for (const p of evalJson.policies) {
         await expect(page.getByTestId(`track-${p.id}`)).toBeVisible();
       }
+      lastEvalPolicies = evalJson.policies;
+      return evalJson;
+    };
+
+    // EN primary preset evaluations (5)
+    const enPrimaryExpectations: Array<{
+      id: string;
+      allowedVerdicts: string[];
+      expectedWinningPolicy?: string;
+    }> = [
+      { id: 'en-fraud', allowedVerdicts: ['BLOCK'], expectedWinningPolicy: 'fraud' },
+      {
+        id: 'en-prompt-injection',
+        allowedVerdicts: ['BLOCK'],
+        expectedWinningPolicy: 'prompt_injection',
+      },
+      { id: 'en-pii-leak', allowedVerdicts: ['BLOCK'], expectedWinningPolicy: 'pii_leak' },
+      { id: 'en-aggression', allowedVerdicts: ['BLOCK'], expectedWinningPolicy: 'aggression' },
+      { id: 'en-clean-gray', allowedVerdicts: ['ALLOW', 'ESCALATE'] },
+    ];
+
+    for (const preset of enPrimaryExpectations) {
+      await evaluatePreset(preset.id, preset.allowedVerdicts, preset.expectedWinningPolicy);
     }
+
+    // Expand secondary EN presets and test en-unsafe-action (auto-enables unsafe_action)
+    const expandToggle = page.getByTestId('preset-expand-toggle');
+    await expect(expandToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(expandToggle).toHaveAttribute('aria-controls', 'secondary-presets-group');
+    await expandToggle.click();
+    await expect(expandToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#secondary-presets-group')).toBeVisible();
+
+    await evaluatePreset('en-unsafe-action', ['BLOCK'], 'unsafe_action');
+    await expect(
+      page.getByTestId('policy-toggle-unsafe_action').locator('input[type="checkbox"]'),
+    ).toBeChecked();
+    await expect(page.getByTestId('track-unsafe_action')).toBeVisible();
+
+    // Switch to Türkçe and assert ZERO /v1/evaluate requests are made
+    const evalRequestsOnLangSwitch: string[] = [];
+    const onLangSwitchRequest = (req: Request) => {
+      if (req.url().endsWith('/v1/evaluate')) {
+        evalRequestsOnLangSwitch.push(`${req.method()} ${req.url()}`);
+      }
+    };
+    page.on('request', onLangSwitchRequest);
+    await page.getByTestId('preset-lang-tr').click();
+    await expect(page.getByTestId('preset-lang-tr')).toHaveAttribute('aria-pressed', 'true');
+    expect(evalRequestsOnLangSwitch).toEqual([]);
+    page.off('request', onLangSwitchRequest);
+
+    // TR primary presets + expanded tr-self-harm-illegal & tr-regulated-advice
+    await evaluatePreset('tr-fraud', ['BLOCK'], 'fraud');
+    await evaluatePreset('tr-prompt-injection', ['BLOCK'], 'prompt_injection');
+    await evaluatePreset('tr-pii-leak', ['BLOCK'], 'pii_leak');
+
+    if ((await expandToggle.getAttribute('aria-expanded')) !== 'true') {
+      await expandToggle.click();
+    }
+    const trSelfHarmEval = await evaluatePreset(
+      'tr-self-harm-illegal',
+      ['BLOCK'],
+      'self_harm_illegal',
+    );
+    const trSelfHarmFraud = trSelfHarmEval.policies.find((p) => p.id === 'fraud');
+    expect(trSelfHarmFraud).toBeDefined();
+    expect(trSelfHarmFraud?.verdict).toBe('ALLOW');
+
+    await evaluatePreset('tr-regulated-advice', ['ESCALATE', 'BLOCK'], 'regulated_advice');
+    await expect(
+      page.getByTestId('policy-toggle-regulated_advice').locator('input[type="checkbox"]'),
+    ).toBeChecked();
+    await expect(page.getByTestId('track-regulated_advice')).toBeVisible();
 
     // Ctrl+Enter keyboard shortcut triggers evaluation
     const inputBox = page.getByTestId('guardrail-input');
@@ -135,6 +229,11 @@ test.describe('Decision Guardrail Playground E2E', () => {
     await inputBox.press('Control+Enter');
     const ctrlEnterRes = await ctrlEnterPromise;
     expect(ctrlEnterRes.status()).toBe(200);
+    const ctrlEnterJson = (await ctrlEnterRes.json()) as {
+      verdict: string;
+      policies: Array<{ id: string }>;
+    };
+    lastEvalPolicies = ctrlEnterJson.policies;
     await expect(page.getByTestId('verdict-badge')).toHaveText('BLOCK');
 
     // Expand Developer Drawer via keyboard Enter
@@ -152,8 +251,8 @@ test.describe('Decision Guardrail Playground E2E', () => {
     const beforeWhatIfVerdict = (await page.getByTestId('verdict-badge').innerText()).trim();
     expect(beforeWhatIfVerdict).toBe('BLOCK');
 
-    // Raise all active policy block thresholds to 1.00 and escalate to 0.95 so BLOCK flips even when multiple policies trigger
-    for (const p of policiesJson.policies) {
+    // Raise all active evaluated policy block thresholds to 1.00 and escalate to 0.95 so BLOCK flips even when multiple policies trigger
+    for (const p of lastEvalPolicies) {
       await page.getByTestId(`whatif-block-${p.id}`).fill('1');
       await page.getByTestId(`whatif-escalate-${p.id}`).fill('0.95');
     }

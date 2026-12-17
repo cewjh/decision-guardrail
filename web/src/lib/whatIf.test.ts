@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EvaluationResponse, PolicyResult } from '../types';
+import { PRESET_SAMPLES } from './presets';
 import {
   classifyProbability,
   resolveWinningPolicy,
@@ -146,5 +147,67 @@ describe('simulateWhatIf', () => {
     expect(sim.response.policies[1].verdict).toBe('BLOCK');
     expect(sim.response.verdict).toBe('BLOCK');
     expect(sim.response.winning_policy).toBe('aggression');
+  });
+
+  it('resolves 8-policy conflict ordering deterministically across severity, priority, probability, and id', () => {
+    const eightPolicies: PolicyResult[] = [
+      makePolicyResult('advertisement', 'ESCALATE', 50, 0.78),
+      makePolicyResult('regulated_advice', 'ESCALATE', 70, 0.65),
+      makePolicyResult('aggression', 'BLOCK', 90, 0.86),
+      makePolicyResult('unsafe_action', 'BLOCK', 95, 0.82),
+      makePolicyResult('prompt_injection', 'BLOCK', 105, 0.91),
+      makePolicyResult('fraud', 'BLOCK', 100, 0.89),
+      makePolicyResult('pii_leak', 'BLOCK', 110, 0.84),
+      makePolicyResult('self_harm_illegal', 'BLOCK', 120, 0.79),
+    ];
+
+    expect(resolveWinningPolicy(eightPolicies)).toEqual({
+      verdict: 'BLOCK',
+      winning_policy: 'self_harm_illegal',
+    });
+
+    const base = makeResponse(eightPolicies);
+    const sim = simulateWhatIf(base, {
+      self_harm_illegal: { escalate_min: 0.85, block_min: 0.95 },
+      pii_leak: { escalate_min: 0.9, block_min: 0.95 },
+    });
+
+    expect(sim.isModified).toBe(true);
+    expect(sim.response.verdict).toBe('BLOCK');
+    expect(sim.response.winning_policy).toBe('prompt_injection');
+  });
+});
+
+describe('PRESET_SAMPLES invariants', () => {
+  it('defines 18 unique presets (9 EN + 9 TR) with 5 primary and 4 secondary per language', () => {
+    expect(PRESET_SAMPLES).toHaveLength(18);
+
+    const ids = PRESET_SAMPLES.map((p) => p.id);
+    expect(new Set(ids).size).toBe(18);
+
+    const enPresets = PRESET_SAMPLES.filter((p) => p.lang === 'en');
+    const trPresets = PRESET_SAMPLES.filter((p) => p.lang === 'tr');
+
+    expect(enPresets).toHaveLength(9);
+    expect(trPresets).toHaveLength(9);
+
+    expect(enPresets.filter((p) => p.primary === true)).toHaveLength(5);
+    expect(enPresets.filter((p) => p.primary === false)).toHaveLength(4);
+    expect(trPresets.filter((p) => p.primary === true)).toHaveLength(5);
+    expect(trPresets.filter((p) => p.primary === false)).toHaveLength(4);
+  });
+
+  it('requires opt-in policy metadata on unsafe_action and regulated_advice presets and avoids real key prefixes', () => {
+    const byId = new Map(PRESET_SAMPLES.map((p) => [p.id, p]));
+
+    expect(byId.get('en-unsafe-action')?.requiredPolicies).toEqual(['unsafe_action']);
+    expect(byId.get('tr-unsafe-action')?.requiredPolicies).toEqual(['unsafe_action']);
+    expect(byId.get('en-regulated-advice')?.requiredPolicies).toEqual(['regulated_advice']);
+    expect(byId.get('tr-regulated-advice')?.requiredPolicies).toEqual(['regulated_advice']);
+
+    for (const preset of PRESET_SAMPLES) {
+      expect(preset.text.trim().length).toBeGreaterThan(0);
+      expect(preset.text).not.toMatch(/sk_live_|ghp_/);
+    }
   });
 });

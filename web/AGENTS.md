@@ -17,7 +17,7 @@
 - **Typography:** `IBM Plex Sans` for UI copy and text input; `JetBrains Mono` strictly for probabilities, latency ms, policy IDs, tokens, cURL, and JSON.
 - **Anti-AI-Slop Rules:** Zero neon/purple/mesh gradients, zero floating orbs, zero card shadow bloat, zero ALL-CAPS eyebrow labels above every heading, zero emoji icons (SVG Phosphor icons only, `aria-hidden="true"` when decorative).
 - **3-Second TTV & Progressive Disclosure:**
-  - Single-screen layout: input + 5 one-click preset chips + dynamic policy toggles on one side; **Hero Verdict (`ALLOW`/`ESCALATE`/`BLOCK`) + latency split + 3-Zone Probability Tracks** on the other.
+  - Single-screen layout: input + EN/TR segmented + progressive-disclosure one-click preset bar (primary + collapsible overflow) + dynamic policy toggles on one side; **Hero Verdict (`ALLOW`/`ESCALATE`/`BLOCK`) + latency split + 3-Zone Probability Tracks** on the other.
   - **Developer Drawer** (3 tabs: *What-If Threshold Simulator*, *BYOK & Provider Selector*, *API Inspector cURL/JSON*) MUST start **collapsed by default**.
   - What-If slider adjustments re-evaluate verdicts locally in browser memory with **zero** extra network calls.
 - **Dynamic API Coupling:**

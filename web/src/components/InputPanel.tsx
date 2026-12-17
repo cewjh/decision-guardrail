@@ -1,11 +1,15 @@
 import type { KeyboardEvent } from 'react';
-import { Play, Warning } from '@phosphor-icons/react';
-import type { PresetSample, PublicPolicyInfo } from '../types';
+import { CaretDown, Play, Warning } from '@phosphor-icons/react';
+import type { PresetLang, PresetSample, PublicPolicyInfo } from '../types';
 
 interface InputPanelProps {
   input: string;
   onInputChange: (next: string) => void;
   presets: PresetSample[];
+  presetLang: PresetLang;
+  onPresetLangChange: (lang: PresetLang) => void;
+  presetsExpanded: boolean;
+  onTogglePresetsExpanded: () => void;
   activePresetId: string | null;
   onSelectPreset: (preset: PresetSample) => void;
   policies: PublicPolicyInfo[];
@@ -19,13 +23,18 @@ interface InputPanelProps {
 }
 
 /**
- * Left playground pane with 5 one-click presets, keyboard-shortcut textarea,
- * dynamic policy toggles from GET /v1/policies, and primary Evaluate trigger.
+ * Left playground pane with EN/TR segmented + progressive-disclosure preset bar,
+ * keyboard-shortcut textarea, dynamic policy toggles from GET /v1/policies,
+ * and primary Evaluate trigger.
  */
 export function InputPanel({
   input,
   onInputChange,
   presets,
+  presetLang,
+  onPresetLangChange,
+  presetsExpanded,
+  onTogglePresetsExpanded,
   activePresetId,
   onSelectPreset,
   policies,
@@ -47,6 +56,37 @@ export function InputPanel({
   };
 
   const canEvaluate = !isEvaluating && input.trim().length > 0 && selectedPolicyIds.length > 0;
+  const langPresets = presets.filter((preset) => preset.lang === presetLang);
+  const primaryPresets = langPresets.filter((preset) => preset.primary !== false);
+  const secondaryPresets = langPresets.filter((preset) => preset.primary === false);
+
+  const renderPresetButton = (preset: PresetSample) => {
+    const isActive = activePresetId === preset.id;
+    const isOptIn = (preset.requiredPolicies?.length ?? 0) > 0;
+    const isPresetDisabled = isEvaluating || policiesLoading || selectedPolicyIds.length === 0;
+
+    return (
+      <button
+        key={preset.id}
+        type="button"
+        data-testid={`preset-${preset.id}`}
+        disabled={isPresetDisabled}
+        onClick={() => onSelectPreset(preset)}
+        className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+          isActive
+            ? 'border-[#F4F4F5] bg-[#18181B] text-[#F4F4F5]'
+            : 'border-[#27272A] bg-[#09090B] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#F4F4F5]'
+        }`}
+      >
+        <span>{preset.label}</span>
+        {isOptIn ? (
+          <span className="rounded border border-[#27272A] bg-[#18181B] px-1 py-px font-mono text-[10px] font-normal text-[#A1A1AA]">
+            opt-in
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   return (
     <section
@@ -60,27 +100,73 @@ export function InputPanel({
         <span className="text-xs text-[#A1A1AA]">Click a preset to evaluate</span>
       </div>
 
-      {/* Five 1-click preset chips */}
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sample presets">
-        {presets.map((preset) => {
-          const isActive = activePresetId === preset.id;
-          return (
+      {/* Compact Preset Toolbar & Progressive-Disclosure Chips */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[#A1A1AA]">Quick Presets</span>
+          <div
+            role="group"
+            aria-label="Preset language"
+            className="inline-flex rounded border border-[#27272A] bg-[#09090B] p-0.5"
+          >
             <button
-              key={preset.id}
               type="button"
-              data-testid={`preset-${preset.id}`}
-              disabled={isEvaluating}
-              onClick={() => onSelectPreset(preset)}
-              className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                isActive
-                  ? 'border-[#F4F4F5] bg-[#18181B] text-[#F4F4F5]'
-                  : 'border-[#27272A] bg-[#09090B] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#F4F4F5]'
+              data-testid="preset-lang-en"
+              aria-pressed={presetLang === 'en'}
+              onClick={() => onPresetLangChange('en')}
+              className={`rounded-sm px-2 py-0.5 text-xs font-medium transition-colors ${
+                presetLang === 'en'
+                  ? 'bg-[#18181B] text-[#F4F4F5]'
+                  : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
               }`}
             >
-              {preset.label}
+              English
             </button>
-          );
-        })}
+            <button
+              type="button"
+              data-testid="preset-lang-tr"
+              aria-pressed={presetLang === 'tr'}
+              onClick={() => onPresetLangChange('tr')}
+              className={`rounded-sm px-2 py-0.5 text-xs font-medium transition-colors ${
+                presetLang === 'tr'
+                  ? 'bg-[#18181B] text-[#F4F4F5]'
+                  : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+              }`}
+            >
+              Türkçe
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Sample presets">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {primaryPresets.map(renderPresetButton)}
+            {secondaryPresets.length > 0 ? (
+              <button
+                type="button"
+                data-testid="preset-expand-toggle"
+                aria-expanded={presetsExpanded}
+                aria-controls="secondary-presets-group"
+                onClick={onTogglePresetsExpanded}
+                className="inline-flex items-center gap-1 rounded border border-[#27272A] bg-[#09090B] px-2.5 py-1 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#F4F4F5]"
+              >
+                <span>{presetsExpanded ? 'Show less' : `+${secondaryPresets.length} more`}</span>
+                <CaretDown
+                  size={12}
+                  weight="regular"
+                  aria-hidden="true"
+                  className={`transition-transform ${presetsExpanded ? 'rotate-180' : ''}`}
+                />
+              </button>
+            ) : null}
+          </div>
+
+          {presetsExpanded && secondaryPresets.length > 0 ? (
+            <div id="secondary-presets-group" className="flex flex-wrap items-center gap-1.5">
+              {secondaryPresets.map(renderPresetButton)}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Input Textarea */}
@@ -148,8 +234,15 @@ export function InputPanel({
                     className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#3F3F46] bg-[#09090B] accent-[#F4F4F5]"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-[#F4F4F5]">
-                      {policy.label}
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-medium text-[#F4F4F5]">
+                        {policy.label}
+                      </span>
+                      {!policy.enabled_by_default ? (
+                        <span className="shrink-0 rounded border border-[#27272A] bg-[#18181B] px-1 py-px font-mono text-[10px] text-[#A1A1AA]">
+                          opt-in
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-[#A1A1AA]">
                       <span>{policy.id}</span>

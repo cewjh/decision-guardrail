@@ -113,9 +113,15 @@ export interface DemoStatusResponse {
   rate_limit: RateLimitInfo;
 }
 
+/** Supported preset language options in the playground. */
+export type PresetLang = 'en' | 'tr';
+
 /** One-click playground preset sample. */
 export interface PresetSample {
   id: string;
   label: string;
+  lang: PresetLang;
+  primary?: boolean;
+  requiredPolicies?: string[];
   text: string;
 }

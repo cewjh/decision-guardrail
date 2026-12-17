@@ -17,6 +17,7 @@ import type {
   EvaluateRequest,
   EvaluationResponse,
   PolicyThresholds,
+  PresetLang,
   PresetSample,
   ProviderKind,
   PublicPolicyInfo,
@@ -33,6 +34,8 @@ export function App() {
 
   const [input, setInput] = useState(INITIAL_INPUT_SAMPLE);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [presetLang, setPresetLang] = useState<PresetLang>('en');
+  const [presetsExpanded, setPresetsExpanded] = useState(false);
 
   const [rawResponse, setRawResponse] = useState<EvaluationResponse | null>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -104,13 +107,14 @@ export function App() {
     };
   }, []);
 
-  const buildPayload = (text: string): EvaluateRequest => {
+  const buildPayload = (text: string, policyIdsOverride?: string[]): EvaluateRequest => {
     const payload: EvaluateRequest = {
       input: text,
     };
 
-    if (selectedPolicyIds.length > 0) {
-      payload.policies = selectedPolicyIds;
+    const effectivePolicies = policyIdsOverride ?? selectedPolicyIds;
+    if (effectivePolicies.length > 0) {
+      payload.policies = effectivePolicies;
     }
     if (providerOverride) {
       payload.provider = providerOverride;
@@ -128,9 +132,10 @@ export function App() {
     return payload;
   };
 
-  const runEvaluation = async (textOverride?: string) => {
+  const runEvaluation = async (textOverride?: string, policyIdsOverride?: string[]) => {
     const targetText = textOverride ?? input;
-    if (!targetText.trim() || selectedPolicyIds.length === 0) {
+    const targetPolicies = policyIdsOverride ?? selectedPolicyIds;
+    if (!targetText.trim() || targetPolicies.length === 0) {
       return;
     }
 
@@ -143,7 +148,7 @@ export function App() {
 
     try {
       const result = await evaluateInput(
-        buildPayload(targetText),
+        buildPayload(targetText, targetPolicies),
         byokKey,
         controller.signal,
       );
@@ -163,9 +168,24 @@ export function App() {
   };
 
   const handleSelectPreset = (preset: PresetSample) => {
+    if (policiesLoading || selectedPolicyIds.length === 0) {
+      return;
+    }
+
+    const validRequired = (preset.requiredPolicies ?? []).filter(
+      (id) => policies.length === 0 || policies.some((p) => p.id === id),
+    );
+    const nextPolicyIds =
+      validRequired.length > 0
+        ? Array.from(new Set([...selectedPolicyIds, ...validRequired]))
+        : selectedPolicyIds;
+
+    if (nextPolicyIds.length !== selectedPolicyIds.length) {
+      setSelectedPolicyIds(nextPolicyIds);
+    }
     setInput(preset.text);
     setActivePresetId(preset.id);
-    void runEvaluation(preset.text);
+    void runEvaluation(preset.text, nextPolicyIds);
   };
 
   const handleInputChange = (next: string) => {
@@ -246,6 +266,10 @@ export function App() {
               input={input}
               onInputChange={handleInputChange}
               presets={PRESET_SAMPLES}
+              presetLang={presetLang}
+              onPresetLangChange={setPresetLang}
+              presetsExpanded={presetsExpanded}
+              onTogglePresetsExpanded={() => setPresetsExpanded((prev) => !prev)}
               activePresetId={activePresetId}
               onSelectPreset={handleSelectPreset}
               policies={policies}
