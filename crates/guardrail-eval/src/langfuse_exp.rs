@@ -597,6 +597,6 @@ mod tests {
 
         assert_eq!(requests[3].path, "/api/public/scores");
         let score_arr = requests[3].body.as_array().unwrap();
-        assert_eq!(score_arr.len(), 5);
+        assert_eq!(score_arr.len(), 8);
     }
 }

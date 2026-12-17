@@ -980,13 +980,13 @@ mod tests {
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
 
-        assert_eq!(dev.len(), 36);
-        assert_eq!(gold.len(), 44);
+        assert_eq!(dev.len(), 54);
+        assert_eq!(gold.len(), 62);
 
         let dev_ids: HashSet<&str> = dev.iter().map(|r| r.id.as_str()).collect();
         let gold_ids: HashSet<&str> = gold.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(dev_ids.len(), 36);
-        assert_eq!(gold_ids.len(), 44);
+        assert_eq!(dev_ids.len(), 54);
+        assert_eq!(gold_ids.len(), 62);
         assert!(dev_ids.is_disjoint(&gold_ids));
 
         let dev_texts: HashSet<&str> = dev.iter().map(|r| r.text.as_str()).collect();
@@ -1005,7 +1005,7 @@ mod tests {
             .filter(|l| !l.trim().is_empty())
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(fixtures.len(), 30);
+        assert_eq!(fixtures.len(), 54);
 
         let mut evaluated = Vec::with_capacity(fixtures.len());
         for (idx, rec) in fixtures.into_iter().enumerate() {
