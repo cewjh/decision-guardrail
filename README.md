@@ -5,7 +5,7 @@
 [![Rust](https://img.shields.io/badge/Rust-1.100%2B_%7C_wasm32-09090B)](./Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-A1A1AA)](./LICENSE)
 
-Deterministic policy enforcement and calibrated 3-zone routing (`ALLOW` / `ESCALATE` / `BLOCK`) in Rust for single-pass AI Decisions APIs. Evaluates multiple semantic predicates in one upstream pass with `0–1 ms` local gate overhead, fail-closed refusal handling, zero-key self-hosting, and out-of-band Langfuse v4 observability.
+Self-hosted AI guardrail and calibrated 3-zone policy gate (`ALLOW` / `ESCALATE` / `BLOCK`) in Rust, powered by single-pass AI Decisions APIs. Evaluates multiple semantic predicates in one upstream pass with `0–1 ms` local gate overhead, fail-closed refusal handling, zero-key self-hosting, and out-of-band Langfuse v4 observability.
 
 > **Try Live (zero account required):** Open the [Graphite Dark Playground](https://decision-guardrail.cewjh-i.workers.dev) running live on Cloudflare Workers Free (`@cf/cloudflare/clef-2`, `8` policies: `6` default + `2` opt-in, `20 req/60s` demo limit) with segmented English & Turkish presets, client-side What-If threshold simulation, and optional memory-only BYOK (`Gemini Decision 2`, `OpenAI gpt-6-luna`, `TypeSafe jev-1.16.0`).
 

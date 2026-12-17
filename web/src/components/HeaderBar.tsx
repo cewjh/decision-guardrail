@@ -30,7 +30,7 @@ export function HeaderBar({ demoStatus, policyVersion }: HeaderBarProps) {
               ) : null}
             </div>
             <p className="text-xs text-[#A1A1AA] sm:text-sm">
-              Calibrated 3-zone policy gate for AI Decisions APIs
+              Calibrated 3-zone AI guardrail powered by Decisions APIs
             </p>
           </div>
         </div>
