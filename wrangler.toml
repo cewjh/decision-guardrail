@@ -1,0 +1,30 @@
+name = "decision-guardrail"
+main = "crates/guardrail-worker/build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "worker-build --release"
+cwd = "crates/guardrail-worker"
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+run_worker_first = ["/v1/*", "/healthz"]
+
+[ai]
+binding = "AI"
+
+[[ratelimits]]
+name = "DEMO_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+[vars]
+AI_GATEWAY_ID = "decision-guardrail-gw"
+DEFAULT_MODEL = "@cf/cloudflare/clef-2"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true

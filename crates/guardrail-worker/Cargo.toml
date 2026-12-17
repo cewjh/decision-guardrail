@@ -9,4 +9,9 @@ description = "Cloudflare Workers runtime entrypoint for Decision Guardrail."
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+futures-util = "0.3"
 guardrail-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+worker = "0.9"
+zeroize = { workspace = true }

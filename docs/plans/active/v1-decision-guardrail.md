@@ -244,10 +244,10 @@ enabled_by_default = true
 - [x] **Commit 3:** `feat(core): implement policy engine, calibration, conflict resolution, and wire adapters`
   - Files: `crates/guardrail-core/src/**`
   - Proof: `cargo test -p guardrail-core` passes; `cargo check -p guardrail-core --target wasm32-unknown-unknown` passes.
-- [ ] **Commit 4:** `feat(server): add self-hosted Axum server, ArcSwap reload, Langfuse OTLP, and cargo-chef Dockerfile`
+- [x] **Commit 4:** `feat(server): add self-hosted Axum server, ArcSwap reload, Langfuse OTLP, and cargo-chef Dockerfile`
   - Files: `crates/guardrail-server/src/**`, `Dockerfile`
   - Proof: `cargo test -p guardrail-server && cargo clippy --workspace --all-targets -- -D warnings`.
-- [ ] **Commit 5:** `feat(worker): add Cloudflare Workers Rust/Wasm API, AI Gateway, tiered caching, and demo status`
+- [x] **Commit 5:** `feat(worker): add Cloudflare Workers Rust/Wasm API, AI Gateway, tiered caching, and demo status`
   - Files: `crates/guardrail-worker/src/**`, `wrangler.toml`
   - Proof: `cargo check -p guardrail-worker --target wasm32-unknown-unknown` and `worker-build` succeed.
 - [ ] **Commit 6:** `feat(web): build Graphite Dark playground, What-If simulator, and Playwright E2E suite`
