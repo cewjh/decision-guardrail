@@ -235,13 +235,13 @@ enabled_by_default = true
 ---
 
 ## 6. Atomic Commit Sequence
-- [ ] **Commit 1:** `chore(repo): initialize repo-harness, docs, git hooks, and CI/CD`
+- [x] **Commit 1:** `chore(repo): initialize repo-harness, docs, git hooks, and CI/CD`
   - Files: `.gitattributes`, `.gitignore`, `.githooks/*`, `AGENTS.md`, `web/AGENTS.md`, `docs/{ARCHITECTURE.md,INVARIANTS.md,NOW.md,plans/active/v1-decision-guardrail.md}`, `.agents/skills/*`, `.github/workflows/{ci.yml,deploy.yml}`
   - Proof: `git config core.hooksPath` outputs `.githooks`; `AGENTS.md` <150L, `web/AGENTS.md` <100L, `docs/NOW.md` <60L.
-- [ ] **Commit 2:** `chore(workspace): scaffold Cargo workspace, policies.toml, deny.toml, and env template`
+- [x] **Commit 2:** `chore(workspace): scaffold Cargo workspace, policies.toml, deny.toml, and env template`
   - Files: `Cargo.toml`, `Cargo.lock`, `deny.toml`, `.env.example`, `config/policies.toml`, `crates/*/Cargo.toml`
   - Proof: `cargo check --workspace` succeeds (after WP0 installs `rustup`).
-- [ ] **Commit 3:** `feat(core): implement policy engine, calibration, conflict resolution, and wire adapters`
+- [x] **Commit 3:** `feat(core): implement policy engine, calibration, conflict resolution, and wire adapters`
   - Files: `crates/guardrail-core/src/**`
   - Proof: `cargo test -p guardrail-core` passes; `cargo check -p guardrail-core --target wasm32-unknown-unknown` passes.
 - [ ] **Commit 4:** `feat(server): add self-hosted Axum server, ArcSwap reload, Langfuse OTLP, and cargo-chef Dockerfile`
