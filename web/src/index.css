@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    background-color: #09090B;
+    color: #F4F4F5;
+    overflow-x: hidden;
+  }
+
+  /* Visible 2px focus ring across interactive controls */
+  :focus-visible {
+    outline: 2px solid #F4F4F5;
+    outline-offset: 2px;
+  }
+}
+
+/* Range input styling for What-If threshold sliders */
+input[type='range'].guardrail-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: #27272A;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+input[type='range'].guardrail-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #F4F4F5;
+  border: 1px solid #09090B;
+  cursor: pointer;
+}
+
+input[type='range'].guardrail-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #F4F4F5;
+  border: 1px solid #09090B;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
