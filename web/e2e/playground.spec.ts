@@ -152,11 +152,11 @@ test.describe('Decision Guardrail Playground E2E', () => {
     const beforeWhatIfVerdict = (await page.getByTestId('verdict-badge').innerText()).trim();
     expect(beforeWhatIfVerdict).toBe('BLOCK');
 
-    // Raise fraud thresholds above its calibrated score so BLOCK flips to ESCALATE or ALLOW
-    const fraudEscSlider = page.getByTestId('whatif-escalate-fraud');
-    const fraudBlkSlider = page.getByTestId('whatif-block-fraud');
-    await fraudBlkSlider.fill('0.99');
-    await fraudEscSlider.fill('0.95');
+    // Raise all active policy block thresholds to 1.00 and escalate to 0.95 so BLOCK flips even when multiple policies trigger
+    for (const p of policiesJson.policies) {
+      await page.getByTestId(`whatif-block-${p.id}`).fill('1');
+      await page.getByTestId(`whatif-escalate-${p.id}`).fill('0.95');
+    }
 
     await expect(page.getByTestId('whatif-badge')).toBeVisible();
     const afterWhatIfVerdict = (await page.getByTestId('verdict-badge').innerText()).trim();
