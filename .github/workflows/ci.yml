@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if Cargo workspace exists
+        id: check_cargo
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check_cargo.outputs.exists == 'true'
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: steps.check_cargo.outputs.exists == 'true'
+      - name: Format check
+        if: steps.check_cargo.outputs.exists == 'true'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        if: steps.check_cargo.outputs.exists == 'true'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Security & license audit (cargo-deny)
+        if: steps.check_cargo.outputs.exists == 'true' && hashFiles('deny.toml') != ''
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+      - name: Install cargo-nextest
+        if: steps.check_cargo.outputs.exists == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Workspace tests (cargo-nextest)
+        if: steps.check_cargo.outputs.exists == 'true'
+        run: cargo nextest run --locked --workspace
+      - name: Verify wasm32 portability
+        if: steps.check_cargo.outputs.exists == 'true'
+        run: cargo check --locked -p guardrail-core -p guardrail-worker --target wasm32-unknown-unknown
+      - name: Offline calibration fixture gate
+        if: steps.check_cargo.outputs.exists == 'true'
+        run: cargo run --locked -p guardrail-eval -- offline --fixtures evals/fixtures/mock_probs.jsonl
+
+  verify-web-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if web & Cargo workspace exist
+        id: check_web
+        run: |
+          if [ -f web/package.json ] && [ -f Cargo.toml ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v4
+        if: steps.check_web.outputs.exists == 'true'
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        if: steps.check_web.outputs.exists == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web dependencies
+        if: steps.check_web.outputs.exists == 'true'
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Typecheck & build web
+        if: steps.check_web.outputs.exists == 'true'
+        run: |
+          pnpm --dir web typecheck
+          pnpm --dir web build
+          pnpm --dir web test
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check_web.outputs.exists == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.check_web.outputs.exists == 'true'
+      - name: Install Playwright Chromium
+        if: steps.check_web.outputs.exists == 'true'
+        run: pnpm --dir web exec playwright install --with-deps chromium
+      - name: Run Playwright E2E against local mock guardrail-server
+        if: steps.check_web.outputs.exists == 'true'
+        run: |
+          cargo build --locked -p guardrail-server
+          PORT=8787 PROVIDER=mock STATIC_DIR=web/dist POLICY_PATH=config/policies.toml ./target/debug/guardrail-server &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          BASE_URL=http://127.0.0.1:8787 pnpm --dir web test:e2e
+      - name: Upload Playwright report on failure
+        if: failure() && steps.check_web.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report/
+          retention-days: 7
+
+  verify-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check repo hygiene and banned README hype words
+        run: |
+          if grep -rnE 'file:///[A-Za-z/]|sk-lf-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|sk-(proj|live|test)-[A-Za-z0-9_-]{16,}' AGENTS.md docs/ web/ crates/ README.md 2>/dev/null; then
+            echo "Forbidden local link or secret pattern found" >&2
+            exit 1
+          fi
+          if [ -f README.md ]; then
+            if grep -inE '\b(production-ready|robust|seamless|enterprise-grade|cutting-edge|state-of-the-art)\b' README.md; then
+              echo "Banned unverified hype word found in README.md" >&2
+              exit 1
+            fi
+          fi
+
+  live-evals:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [verify-rust]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run live holdout golden evals
+        if: env.DECISION_API_KEY != ''
+        env:
+          DECISION_API_KEY: ${{ secrets.DECISION_API_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_HOST: ${{ secrets.LANGFUSE_HOST }}
+          LANGFUSE_PROJECT_ID: ${{ secrets.LANGFUSE_PROJECT_ID }}
+        run: cargo run --locked -p guardrail-eval -- live --dataset evals/holdout_golden.jsonl

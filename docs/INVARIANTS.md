@@ -1,0 +1,14 @@
+# Engineering Invariants — Decision Guardrail
+
+These invariants are non-negotiable and enforced mechanically by tests, compiler targets, or CI checks.
+
+1. **Wasm Portability of Core (`guardrail-core`):** `guardrail-core` must always compile cleanly for `wasm32-unknown-unknown` with zero `tokio`, `reqwest`, `worker`, `std::fs`, or OpenSSL dependencies.
+2. **Zero Cloudflare Lock-In in Middleware:** `guardrail-core` and `guardrail-server` must build, pass all tests, and run in standalone Docker/Linux environments without Cloudflare bindings or AI Gateway.
+3. **Zero Primitive Regex/Keyword Classification:** Semantic evaluation (`fraud`, `aggression`, `advertisement`, and custom policies) relies solely on calibrated Decisions API predicates. Deterministic Rust code handles only thresholding, chunk aggregation, conflict precedence, calibration math, and fail-closed safety.
+4. **Fail-Closed Upstream & Refusal Semantics:** Provider timeouts, 5xx errors, malformed payloads, and OpenAI per-predicate `Refusal` variants must never coerce silently to `ALLOW`. They map deterministically via per-policy `on_refusal` (`escalate` default) and `on_error` (`block` or `escalate` default).
+5. **Single-Call Multi-Predicate Batching:** All active policies for an evaluation request must execute in a single provider forward pass per chunk. Chunking triggers only when `input.chars().count() > max_input_chars` (`24,000` default, `2,000` overlap, bounded concurrency `8`), aggregating per policy via `max(probability)`.
+6. **Deterministic Conflict Resolution:** When multiple policies trigger, the winning policy is selected deterministically by sorting `(verdict_rank DESC [BLOCK > ESCALATE > ALLOW], priority DESC, calibrated_probability DESC, policy_id ASC)`.
+7. **BYOK Defense-in-Depth:** `X-Decision-Api-Key` values are wrapped in `SecretString`/`Zeroizing`, redacted by `SetSensitiveRequestHeadersLayer` before tracing, passed per-request (never stored in shared client default headers), scrubbed from upstream errors/URLs, excluded from Langfuse telemetry, and sent to AI Gateway with `cf-aig-collect-log-payload: false` and `cf-aig-skip-cache: true`.
+8. **Declarative Policy Extensibility:** Adding or updating a policy in `config/policies.toml` automatically updates `GET /v1/policies`, runtime evaluation, and the Playground UI without frontend code changes.
+9. **Split-Disciplined Calibration Evals:** Prompt instructions, temperature scaling (`T`), and threshold sweeps are tuned exclusively on `evals/dev_calibration.jsonl` and measured on untouched `evals/holdout_golden.jsonl`. CI thresholds (`max_ece`, `max_brier`, `min_tpr_at_fpr`) must never be relaxed to pass a failing change.
+10. **Public Repo & Claim Hygiene:** Repository files must never contain plaintext API keys, Cloudflare Account IDs, D1/KV UUIDs, local `file://` links, or unverified marketing hype words in `README.md`.

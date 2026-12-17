@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+commit_file="$1"
+commit_msg=$(sed 's/\r$//' "$commit_file" | head -n 1)
+
+case "$commit_msg" in
+  'Merge '*|'Revert '*|'Initial commit'*) exit 0 ;;
+esac
+
+regex='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .{3,}$'
+if ! printf '%s\n' "$commit_msg" | grep -Eq "$regex"; then
+  echo "Invalid Conventional Commit header: $commit_msg" >&2
+  echo "Expected: <type>(<scope>): <description> (e.g., feat(core): add 3-zone policy evaluator)" >&2
+  exit 1
+fi

@@ -1,0 +1,25 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node / Web / Wrangler
+node_modules/
+web/dist/
+web/.vite/
+.wrangler/
+build/
+*.tsbuildinfo
+coverage/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+
+# Eval / scratch outputs & OS
+evals/reports/*.local.json
+.DS_Store
+Thumbs.db
