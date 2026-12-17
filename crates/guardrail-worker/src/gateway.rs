@@ -195,9 +195,10 @@ pub fn resolve_ai_gateway_url(
         .filter(|s| !s.is_empty())?;
 
     match provider {
+        ProviderKind::GeminiDecisions => Some(format!("{gw}/google-ai-studio/v1beta/decisions")),
         ProviderKind::OpenaiDecisions => Some(format!("{gw}/openai/decisions")),
         ProviderKind::CloudflareClef => Some(format!("{gw}/workers-ai/{model}")),
-        ProviderKind::GeminiDecisions | ProviderKind::SystemOne | ProviderKind::Mock => None,
+        ProviderKind::SystemOne | ProviderKind::Mock => None,
     }
 }
 
@@ -727,8 +728,9 @@ mod tests {
 
         let gw = Some("https://gateway.ai.cloudflare.com/v1/acc/gw/");
         assert_eq!(
-            resolve_ai_gateway_url(ProviderKind::GeminiDecisions, "gemini-decision-2", None, gw),
-            None
+            resolve_ai_gateway_url(ProviderKind::GeminiDecisions, "gemini-decision-2", None, gw)
+                .as_deref(),
+            Some("https://gateway.ai.cloudflare.com/v1/acc/gw/google-ai-studio/v1beta/decisions")
         );
         assert_eq!(
             resolve_ai_gateway_url(ProviderKind::OpenaiDecisions, "gpt-6-luna", None, gw)

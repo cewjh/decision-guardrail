@@ -166,9 +166,12 @@ pub async fn build_demo_status(env: &Env) -> DemoStatusResponse {
     )
     .await;
 
+    let gateway_configured = env_string(env, "CF_AIG_TOKEN").is_some()
+        || env_string(env, "AI_GATEWAY_BASE_URL").is_some();
     let gemini_usage_today = fetch_cached_gemini_usage(
         &cache,
         gemini_enabled,
+        gateway_configured,
         account_id.as_deref(),
         analytics_token.as_deref(),
         &gateway_id,
@@ -252,6 +255,7 @@ async fn fetch_cached_neurons_quota(
 async fn fetch_cached_gemini_usage(
     cache: &Cache,
     enabled: bool,
+    gateway_configured: bool,
     account_id: Option<&str>,
     analytics_token: Option<&str>,
     gateway_id: &str,
@@ -261,6 +265,7 @@ async fn fetch_cached_gemini_usage(
     now_iso: &str,
 ) -> Option<GeminiUsageToday> {
     if !enabled
+        || !gateway_configured
         || resolve_ai_gateway_url(
             ProviderKind::GeminiDecisions,
             gemini_model,
