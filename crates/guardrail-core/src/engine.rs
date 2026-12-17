@@ -508,7 +508,7 @@ mod tests {
             timing_ctx(ProviderKind::GeminiDecisions),
         );
         assert_eq!(resp.verdict, Verdict::Block);
-        assert_eq!(resp.winning_policy.as_deref(), Some("fraud"));
+        assert_eq!(resp.winning_policy.as_deref(), Some("prompt_injection"));
         assert!(resp
             .policies
             .iter()
@@ -589,6 +589,15 @@ mod tests {
         let active = cfg.resolve_active_policies(None).unwrap();
 
         let mut outcomes = BTreeMap::new();
+        outcomes.insert(
+            "prompt_injection".to_owned(),
+            PolicyRawOutcome::Scored(f64::INFINITY),
+        );
+        outcomes.insert(
+            "self_harm_illegal".to_owned(),
+            PolicyRawOutcome::Scored(f64::NEG_INFINITY),
+        );
+        outcomes.insert("pii_leak".to_owned(), PolicyRawOutcome::Scored(2.0));
         outcomes.insert("fraud".to_owned(), PolicyRawOutcome::Scored(f64::NAN));
         outcomes.insert("aggression".to_owned(), PolicyRawOutcome::Scored(1.5));
         outcomes.insert("advertisement".to_owned(), PolicyRawOutcome::Scored(-0.1));
@@ -603,9 +612,9 @@ mod tests {
             timing_ctx(ProviderKind::OpenaiDecisions),
         );
 
-        // fraud.on_error == block, aggression.on_error == block, advertisement.on_error == escalate
+        // prompt_injection.on_error == block (highest priority 110)
         assert_eq!(resp.verdict, Verdict::Block);
-        assert_eq!(resp.winning_policy.as_deref(), Some("fraud"));
+        assert_eq!(resp.winning_policy.as_deref(), Some("prompt_injection"));
         for policy in &resp.policies {
             assert_eq!(policy.status, PolicyStatus::Error);
             assert_eq!(policy.raw_probability, None);

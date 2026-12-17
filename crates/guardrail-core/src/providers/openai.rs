@@ -159,7 +159,7 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&req.body_json).unwrap();
         assert_eq!(parsed["model"], "gpt-6-luna");
         let arr = parsed["questions"].as_array().unwrap();
-        assert_eq!(arr.len(), 3);
+        assert_eq!(arr.len(), 6);
         assert_eq!(arr[0]["name"], "fraud");
         assert_eq!(arr[0]["type"], "predicate");
         assert!(arr[0]["instructions"]

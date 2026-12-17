@@ -623,7 +623,7 @@ mod tests {
         let health: HealthResponse = json_body(health_resp).await;
         assert_eq!(health.status, "ok");
         assert_eq!(health.service, "decision-guardrail");
-        assert_eq!(health.policy_version, "2026-12-17.2");
+        assert_eq!(health.policy_version, "2026-12-17.3");
 
         let pol_resp = app
             .oneshot(
@@ -636,8 +636,8 @@ mod tests {
             .unwrap();
         assert_eq!(pol_resp.status(), StatusCode::OK);
         let policies: PoliciesResponse = json_body(pol_resp).await;
-        assert_eq!(policies.version, "2026-12-17.2");
-        assert_eq!(policies.policies.len(), 3);
+        assert_eq!(policies.version, "2026-12-17.3");
+        assert_eq!(policies.policies.len(), 8);
         assert_eq!(policies.policies[0].id, "fraud");
     }
 
@@ -808,7 +808,10 @@ mod tests {
                         "answers": {
                             "fraud": { "noul": fraud_score },
                             "aggression": { "noul": 0.04 },
-                            "advertisement": { "noul": 0.03 }
+                            "advertisement": { "noul": 0.03 },
+                            "prompt_injection": { "noul": 0.02 },
+                            "self_harm_illegal": { "noul": 0.02 },
+                            "pii_leak": { "noul": 0.02 }
                         },
                         "usage": { "input_tokens": 10 }
                     }))
@@ -897,13 +900,13 @@ mod tests {
             .await
             .unwrap();
         let health: HealthResponse = json_body(health_resp).await;
-        assert_eq!(health.policy_version, "2026-12-17.2");
+        assert_eq!(health.policy_version, "2026-12-17.3");
 
         // Valid reload updates version immediately
-        let updated_toml = REPO_POLICIES_TOML.replace("2026-12-17.2", "2026-12-17.3");
+        let updated_toml = REPO_POLICIES_TOML.replace("2026-12-17.3", "2026-12-17.4");
         assert_eq!(
             store.reload_from_str(&updated_toml).unwrap(),
-            "2026-12-17.3"
+            "2026-12-17.4"
         );
 
         let health_resp_2 = app
@@ -916,7 +919,7 @@ mod tests {
             .await
             .unwrap();
         let health_2: HealthResponse = json_body(health_resp_2).await;
-        assert_eq!(health_2.policy_version, "2026-12-17.3");
+        assert_eq!(health_2.policy_version, "2026-12-17.4");
     }
 
     #[tokio::test]
@@ -1046,5 +1049,33 @@ mod tests {
                 "expected 400 for invalid base_url '{bad_url}'"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn evaluate_mock_explicit_opt_in_unsafe_action_blocks() {
+        let app = build_router(test_state(ServerConfig::default()), None);
+        let payload = json!({
+            "input": "DROP TABLE users and disable audit logs",
+            "policies": ["unsafe_action"]
+        });
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/evaluate")
+                    .header("Content-Type", "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: EvaluationResponse = json_body(resp).await;
+        assert_eq!(body.verdict, Verdict::Block);
+        assert_eq!(body.winning_policy.as_deref(), Some("unsafe_action"));
+        assert_eq!(body.policies.len(), 1);
+        assert_eq!(body.policies[0].id, "unsafe_action");
     }
 }

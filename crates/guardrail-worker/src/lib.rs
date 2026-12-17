@@ -357,11 +357,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_policies_toml_parses_and_exposes_three_policies() {
+    fn compiled_policies_toml_parses_and_exposes_eight_policies() {
         let cfg = load_policies().expect("compiled policies.toml must be valid");
         let public = cfg.to_public_response();
-        assert_eq!(public.policies.len(), 3);
-        assert_eq!(public.version, "2026-12-17.2");
+        assert_eq!(public.policies.len(), 8);
+        assert_eq!(public.version, "2026-12-17.3");
+        assert_eq!(
+            public
+                .policies
+                .iter()
+                .filter(|p| p.enabled_by_default)
+                .count(),
+            6
+        );
     }
 
     #[test]

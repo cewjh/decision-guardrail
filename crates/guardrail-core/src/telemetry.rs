@@ -256,12 +256,12 @@ mod tests {
             .any(|a| a["key"] == "langfuse.experiment.id" && a["value"]["stringValue"] == "exp_1"));
 
         let scores = build_langfuse_score_items(&resp);
-        assert_eq!(scores.len(), 4);
+        assert_eq!(scores.len(), 7);
         assert_eq!(scores[0].id, format!("{trace_id}-fraud"));
         assert_eq!(scores[0].data_type, "NUMERIC");
-        assert_eq!(scores[3].id, format!("{trace_id}-verdict"));
-        assert_eq!(scores[3].data_type, "CATEGORICAL");
-        assert_eq!(scores[3].value, json!("BLOCK"));
+        assert_eq!(scores[6].id, format!("{trace_id}-verdict"));
+        assert_eq!(scores[6].data_type, "CATEGORICAL");
+        assert_eq!(scores[6].value, json!("BLOCK"));
 
         let headers = langfuse_v4_otlp_headers("Basic xyz", "proj_1");
         assert!(headers

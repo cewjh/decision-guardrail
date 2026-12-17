@@ -320,12 +320,19 @@ mod tests {
     fn repo_policies_toml_parses_and_validates() {
         let cfg = PoliciesConfig::from_toml_str(REPO_POLICIES_TOML)
             .expect("config/policies.toml must be valid");
-        assert_eq!(cfg.version, "2026-12-17.2");
-        assert_eq!(cfg.policies.len(), 3);
+        assert_eq!(cfg.version, "2026-12-17.3");
+        assert_eq!(cfg.policies.len(), 8);
         assert_eq!(cfg.engine.max_input_chars, 24000);
         assert_eq!(cfg.engine.chunk_overlap, 2000);
         assert_eq!(cfg.engine.max_concurrent_chunks, 8);
         assert!(cfg.engine.instruction_directive.is_some());
+
+        let self_harm = cfg
+            .policies
+            .iter()
+            .find(|p| p.id == "self_harm_illegal")
+            .expect("self_harm_illegal policy");
+        assert_eq!(self_harm.on_refusal, FailureAction::Block);
     }
 
     #[test]
@@ -426,7 +433,19 @@ enabled_by_default = true
     fn resolves_requested_and_default_policies() {
         let cfg = PoliciesConfig::from_toml_str(REPO_POLICIES_TOML).unwrap();
         let default_active = cfg.resolve_active_policies(None).unwrap();
-        assert_eq!(default_active.len(), 3);
+        assert_eq!(default_active.len(), 6);
+        assert!(!default_active.iter().any(|p| p.id == "unsafe_action"));
+        assert!(!default_active.iter().any(|p| p.id == "regulated_advice"));
+
+        let opt_in = cfg
+            .resolve_active_policies(Some(&[
+                "regulated_advice".to_owned(),
+                "unsafe_action".to_owned(),
+            ]))
+            .unwrap();
+        assert_eq!(opt_in.len(), 2);
+        assert_eq!(opt_in[0].id, "unsafe_action");
+        assert_eq!(opt_in[1].id, "regulated_advice");
 
         let subset = cfg
             .resolve_active_policies(Some(&["advertisement".to_owned(), "fraud".to_owned()]))

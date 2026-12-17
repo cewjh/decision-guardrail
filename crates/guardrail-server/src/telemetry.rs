@@ -311,7 +311,7 @@ mod tests {
         let (scores_headers, scores_body) = scores_captured.lock().await.clone().expect("scores");
         assert_eq!(scores_headers["authorization"], "Basic cGs6c2s=");
         let arr = scores_body.as_array().expect("batch scores array");
-        assert_eq!(arr.len(), 4);
+        assert_eq!(arr.len(), 7);
 
         // When project_id is empty/whitespace, langfuse-project-id header must be omitted.
         *trace_captured.lock().await = None;
