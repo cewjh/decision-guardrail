@@ -463,6 +463,16 @@ test.describe('Decision Guardrail Playground E2E', () => {
     const headerSelect = page.getByTestId('header-provider-select');
     await expect(headerSelect).toBeVisible();
     await expect(headerSelect).toHaveValue('cloudflare_clef');
+
+    const infoBtn = page.getByTestId('model-variance-info-btn');
+    await expect(infoBtn).toBeVisible();
+    await infoBtn.click();
+    const infoTooltip = page.getByTestId('model-variance-tooltip');
+    await expect(infoTooltip).toBeVisible();
+    await expect(infoTooltip).toHaveText('Accuracy, scores, and latency vary by model.');
+    await page.keyboard.press('Escape');
+    await expect(infoTooltip).toBeHidden();
+
     if (demoStatusJson.neurons_quota) {
       await expect(page.getByTestId('demo-status-strip')).toContainText('Neurons');
     }
