@@ -200,17 +200,26 @@ async fn handle_evaluate(mut req: Request, ctx: RouteContext<Context>) -> Result
     };
 
     let provider = payload.provider.unwrap_or(ProviderKind::CloudflareClef);
-    if !is_byok
-        && matches!(
-            provider,
-            ProviderKind::GeminiDecisions | ProviderKind::OpenaiDecisions | ProviderKind::SystemOne
-        )
-    {
+    let server_gemini_key = env_string(&ctx.env, "GEMINI_API_KEY").and_then(ApiKey::new);
+    let requires_byok = matches!(
+        provider,
+        ProviderKind::OpenaiDecisions | ProviderKind::SystemOne
+    ) || (provider == ProviderKind::GeminiDecisions
+        && server_gemini_key.is_none());
+    if !is_byok && requires_byok {
         return json_error(
             400,
             &format!("provider '{provider}' requires an X-Decision-Api-Key header"),
         );
     }
+
+    let effective_key = api_key
+        .as_ref()
+        .or(if provider == ProviderKind::GeminiDecisions {
+            server_gemini_key.as_ref()
+        } else {
+            None
+        });
 
     let model = resolve_model(&ctx.env, provider, payload.model.as_deref());
     let chunks = chunk_text(
@@ -226,7 +235,8 @@ async fn handle_evaluate(mut req: Request, ctx: RouteContext<Context>) -> Result
             provider,
             model: &model,
             base_url: payload.base_url.as_deref(),
-            api_key: api_key.as_ref(),
+            api_key: effective_key,
+            is_byok,
             active_policies: &active_policies,
             max_concurrent_chunks: config.engine.max_concurrent_chunks,
             bypass_cache: payload.bypass_cache,
@@ -289,6 +299,11 @@ fn resolve_model(env: &Env, provider: ProviderKind, override_model: Option<&str>
     if provider == ProviderKind::CloudflareClef {
         if let Some(default_model) = env_string(env, "DEFAULT_MODEL") {
             return default_model;
+        }
+    }
+    if provider == ProviderKind::GeminiDecisions {
+        if let Some(gemini_model) = env_string(env, "GEMINI_MODEL") {
+            return gemini_model;
         }
     }
     provider.default_model().to_owned()

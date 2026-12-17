@@ -22,6 +22,10 @@ simple = { limit = 20, period = 60 }
 [vars]
 AI_GATEWAY_ID = "decision-guardrail-gw"
 DEFAULT_MODEL = "@cf/cloudflare/clef-2"
+GEMINI_MODEL = "gemini-decision-2"
+GEMINI_FREE_RPM = "200"
+GEMINI_FREE_TPM = "50000"
+GEMINI_FREE_RPD = "10000"
 
 [observability]
 enabled = true

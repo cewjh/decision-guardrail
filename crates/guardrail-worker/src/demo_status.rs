@@ -4,14 +4,16 @@
 //! - Daily Workers AI Neurons (GraphQL `aiInferenceAdaptiveGroups`) are cached for 3 minutes (`180s`)
 //!   and degrade gracefully to `neurons_quota: null` when analytics credentials are absent or lag.
 
+use guardrail_core::types::ProviderKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use worker::{Cache, Date, Env, Fetch, Headers, Method, Request, RequestInit, Response};
 
-use crate::gateway::env_string;
+use crate::gateway::{env_string, resolve_ai_gateway_url};
 
 const MODEL_CACHE_TTL_SECS: u32 = 10_800;
 const NEURONS_CACHE_TTL_SECS: u32 = 180;
+const GEMINI_USAGE_CACHE_TTL_SECS: u32 = 180;
 const FREE_DAILY_NEURONS_LIMIT: u64 = 10_000;
 const MODEL_CACHE_KEY: &str = "https://cache.internal/v1/demo/model-info";
 
@@ -50,6 +52,53 @@ pub struct RateLimitInfo {
     pub max_requests: u32,
 }
 
+/// Published Gemini Decisions free-tier rate limits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeminiRateLimits {
+    /// Maximum requests per minute.
+    pub rpm: u64,
+    /// Maximum input tokens per minute.
+    pub tpm: u64,
+    /// Maximum requests per day.
+    pub rpd: u64,
+}
+
+/// Approximate daily Gemini Decisions gateway usage for the current UTC day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeminiUsageToday {
+    /// Daily request limit configured for the hosted free tier.
+    pub daily_limit: u64,
+    /// Approximate requests dispatched through AI Gateway today.
+    pub requests_used_approx: u64,
+    /// Approximate requests remaining (`max(0, daily_limit - requests_used_approx)`).
+    pub requests_remaining_approx: u64,
+    /// Approximate cumulative input tokens across gateway requests today.
+    pub input_tokens_approx: u64,
+    /// Always `true` because GraphQL Analytics lags upstream by minutes.
+    pub approx: bool,
+    /// Attribution scope (`"gateway"`).
+    pub scope: String,
+    /// UTC ISO-8601 timestamp when this figure was cached.
+    pub cached_at: String,
+}
+
+/// Hosted Gemini Free Tier status and limits advertised by `/v1/demo/status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeminiStatus {
+    /// Whether the Worker has a server-managed `GEMINI_API_KEY` configured.
+    pub enabled: bool,
+    /// Provider identifier (`"gemini_decisions"`).
+    pub provider: String,
+    /// Default Gemini Decisions model identifier.
+    pub model: String,
+    /// Billing/service tier (`"free"`).
+    pub tier: String,
+    /// Configured free-tier rate limits.
+    pub limits: GeminiRateLimits,
+    /// Cached daily AI Gateway usage, or `null` when unavailable or direct-routed.
+    pub usage_today: Option<GeminiUsageToday>,
+}
+
 /// Response payload for `GET /v1/demo/status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DemoStatusResponse {
@@ -65,6 +114,14 @@ pub struct DemoStatusResponse {
     pub neurons_quota: Option<NeuronsQuota>,
     /// Server demo rate limit contract.
     pub rate_limit: RateLimitInfo,
+    /// Hosted Gemini Free Tier configuration and optional usage analytics.
+    pub gemini_status: GeminiStatus,
+}
+
+fn env_u64(env: &Env, name: &str, default: u64) -> u64 {
+    env_string(env, name)
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(default)
 }
 
 /// Builds the `GET /v1/demo/status` payload using tiered Worker Cache API lookups.
@@ -80,6 +137,15 @@ pub async fn build_demo_status(env: &Env) -> DemoStatusResponse {
     let api_token = analytics_token
         .clone()
         .or_else(|| env_string(env, "CF_API_TOKEN"));
+    let gateway_id =
+        env_string(env, "AI_GATEWAY_ID").unwrap_or_else(|| "decision-guardrail-gw".to_owned());
+
+    let gemini_enabled = env_string(env, "GEMINI_API_KEY").is_some();
+    let gemini_model =
+        env_string(env, "GEMINI_MODEL").unwrap_or_else(|| "gemini-decision-2".to_owned());
+    let rpm = env_u64(env, "GEMINI_FREE_RPM", 200);
+    let tpm = env_u64(env, "GEMINI_FREE_TPM", 50_000);
+    let rpd = env_u64(env, "GEMINI_FREE_RPD", 10_000);
 
     let cache = Cache::default();
     let model_info = fetch_cached_model_info(
@@ -100,6 +166,19 @@ pub async fn build_demo_status(env: &Env) -> DemoStatusResponse {
     )
     .await;
 
+    let gemini_usage_today = fetch_cached_gemini_usage(
+        &cache,
+        gemini_enabled,
+        account_id.as_deref(),
+        analytics_token.as_deref(),
+        &gateway_id,
+        &gemini_model,
+        rpd,
+        &today_utc,
+        &now_iso,
+    )
+    .await;
+
     DemoStatusResponse {
         mode: "hosted_demo",
         default_provider: "cloudflare_clef",
@@ -109,6 +188,14 @@ pub async fn build_demo_status(env: &Env) -> DemoStatusResponse {
         rate_limit: RateLimitInfo {
             window_seconds: 60,
             max_requests: 20,
+        },
+        gemini_status: GeminiStatus {
+            enabled: gemini_enabled,
+            provider: "gemini_decisions".to_owned(),
+            model: gemini_model,
+            tier: "free".to_owned(),
+            limits: GeminiRateLimits { rpm, tpm, rpd },
+            usage_today: gemini_usage_today,
         },
     }
 }
@@ -161,6 +248,45 @@ async fn fetch_cached_neurons_quota(
     Some(quota)
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn fetch_cached_gemini_usage(
+    cache: &Cache,
+    enabled: bool,
+    account_id: Option<&str>,
+    analytics_token: Option<&str>,
+    gateway_id: &str,
+    gemini_model: &str,
+    daily_limit: u64,
+    today_utc: &str,
+    now_iso: &str,
+) -> Option<GeminiUsageToday> {
+    if !enabled
+        || resolve_ai_gateway_url(
+            ProviderKind::GeminiDecisions,
+            gemini_model,
+            None,
+            Some("https://gateway.ai.cloudflare.com/v1/check/gw"),
+        )
+        .is_none()
+    {
+        return None;
+    }
+
+    let (acc, tok) = (account_id?, analytics_token?);
+    let cache_key = format!("https://cache.internal/v1/demo/gemini-usage/{today_utc}");
+
+    if let Ok(Some(mut cached_resp)) = cache.get(&cache_key, true).await {
+        if let Ok(usage) = cached_resp.json::<GeminiUsageToday>().await {
+            return Some(usage);
+        }
+    }
+
+    let usage =
+        query_gemini_gateway_usage(acc, tok, gateway_id, daily_limit, today_utc, now_iso).await?;
+    let _ = put_json_cache(cache, &cache_key, &usage, GEMINI_USAGE_CACHE_TTL_SECS).await;
+    Some(usage)
+}
+
 async fn query_model_search(
     account_id: &str,
     api_token: &str,
@@ -188,6 +314,28 @@ async fn query_model_search(
     parse_model_search_response(&body, default_model, now_iso)
 }
 
+async fn post_cloudflare_graphql(analytics_token: &str, payload: &Value) -> Option<String> {
+    let headers = Headers::new();
+    headers
+        .set("Authorization", &format!("Bearer {analytics_token}"))
+        .ok()?;
+    headers.set("Content-Type", "application/json").ok()?;
+
+    let body_str = serde_json::to_string(payload).ok()?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(worker::wasm_bindgen::JsValue::from_str(&body_str)));
+
+    let req = Request::new_with_init("https://api.cloudflare.com/client/v4/graphql", &init).ok()?;
+    let mut resp = Fetch::Request(req).send().await.ok()?;
+    if !(200..300).contains(&resp.status_code()) {
+        return None;
+    }
+
+    resp.text().await.ok()
+}
+
 async fn query_daily_neurons(
     account_id: &str,
     analytics_token: &str,
@@ -202,26 +350,29 @@ async fn query_daily_neurons(
         }
     });
 
-    let headers = Headers::new();
-    headers
-        .set("Authorization", &format!("Bearer {analytics_token}"))
-        .ok()?;
-    headers.set("Content-Type", "application/json").ok()?;
-
-    let body_str = serde_json::to_string(&payload).ok()?;
-    let mut init = RequestInit::new();
-    init.with_method(Method::Post)
-        .with_headers(headers)
-        .with_body(Some(worker::wasm_bindgen::JsValue::from_str(&body_str)));
-
-    let req = Request::new_with_init("https://api.cloudflare.com/client/v4/graphql", &init).ok()?;
-    let mut resp = Fetch::Request(req).send().await.ok()?;
-    if !(200..300).contains(&resp.status_code()) {
-        return None;
-    }
-
-    let body = resp.text().await.ok()?;
+    let body = post_cloudflare_graphql(analytics_token, &payload).await?;
     parse_neurons_graphql_response(&body, now_iso)
+}
+
+async fn query_gemini_gateway_usage(
+    account_id: &str,
+    analytics_token: &str,
+    gateway_id: &str,
+    daily_limit: u64,
+    today_utc: &str,
+    now_iso: &str,
+) -> Option<GeminiUsageToday> {
+    let payload = serde_json::json!({
+        "query": "query AIGatewayGeminiUsageByDate($accountTag: String!, $targetDate: Date!, $gateway: String!) { viewer { accounts(filter: { accountTag: $accountTag }) { aiGatewayRequestsAdaptiveGroups(limit: 100, filter: { date: $targetDate, gateway: $gateway, provider: \"google-ai-studio\" }) { count sum { tokensIn } } } } }",
+        "variables": {
+            "accountTag": account_id,
+            "targetDate": today_utc,
+            "gateway": gateway_id
+        }
+    });
+
+    let body = post_cloudflare_graphql(analytics_token, &payload).await?;
+    parse_gemini_gateway_graphql_response(&body, daily_limit, now_iso)
 }
 
 async fn put_json_cache<T: Serialize>(
@@ -325,6 +476,68 @@ pub fn parse_neurons_graphql_response(raw_json: &str, cached_at: &str) -> Option
     })
 }
 
+fn json_nonneg_u64(val: Option<&Value>) -> Option<u64> {
+    let v = val?;
+    if let Some(u) = v.as_u64() {
+        return Some(u);
+    }
+    v.as_f64()
+        .filter(|f| f.is_finite() && *f >= 0.0)
+        .map(|f| f.round() as u64)
+}
+
+/// Parses Cloudflare GraphQL `aiGatewayRequestsAdaptiveGroups` response into [`GeminiUsageToday`].
+///
+/// Returns `None` when `errors` are present or `aiGatewayRequestsAdaptiveGroups` is empty (`[]`).
+pub fn parse_gemini_gateway_graphql_response(
+    raw_json: &str,
+    daily_limit: u64,
+    cached_at: &str,
+) -> Option<GeminiUsageToday> {
+    let root: Value = serde_json::from_str(raw_json).ok()?;
+    if root
+        .get("errors")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty())
+    {
+        return None;
+    }
+
+    let groups = root
+        .get("data")?
+        .get("viewer")?
+        .get("accounts")?
+        .as_array()?
+        .first()?
+        .get("aiGatewayRequestsAdaptiveGroups")?
+        .as_array()?;
+
+    if groups.is_empty() {
+        return None;
+    }
+
+    let mut used: u64 = 0;
+    let mut input_tokens: u64 = 0;
+    for group in groups {
+        if let Some(count) = json_nonneg_u64(group.get("count")) {
+            used = used.saturating_add(count);
+        }
+        if let Some(tokens) = json_nonneg_u64(group.get("sum").and_then(|s| s.get("tokensIn"))) {
+            input_tokens = input_tokens.saturating_add(tokens);
+        }
+    }
+
+    Some(GeminiUsageToday {
+        daily_limit,
+        requests_used_approx: used,
+        requests_remaining_approx: daily_limit.saturating_sub(used),
+        input_tokens_approx: input_tokens,
+        approx: true,
+        scope: "gateway".to_owned(),
+        cached_at: cached_at.to_owned(),
+    })
+}
+
 /// Formats Unix epoch milliseconds as UTC `YYYY-MM-DD`.
 pub fn format_utc_date(epoch_ms: u64) -> String {
     let (year, month, day, _, _, _) = split_utc_components(epoch_ms);
@@ -421,5 +634,58 @@ mod tests {
         assert_eq!(quota.used_approx, 420);
         assert_eq!(quota.remaining_approx, 9_580);
         assert!(quota.approx);
+    }
+
+    #[test]
+    fn parses_gemini_gateway_graphql_and_handles_empty_errors_and_saturation() {
+        let empty = r#"{
+            "data": {
+                "viewer": {
+                    "accounts": [{ "aiGatewayRequestsAdaptiveGroups": [] }]
+                }
+            }
+        }"#;
+        assert_eq!(
+            parse_gemini_gateway_graphql_response(empty, 10_000, "2026-12-17T18:00:00Z"),
+            None
+        );
+
+        let with_errors = r#"{
+            "errors": [{ "message": "upstream analytics timeout" }],
+            "data": null
+        }"#;
+        assert_eq!(
+            parse_gemini_gateway_graphql_response(with_errors, 10_000, "2026-12-17T18:00:00Z"),
+            None
+        );
+
+        let populated = r#"{
+            "data": {
+                "viewer": {
+                    "accounts": [{
+                        "aiGatewayRequestsAdaptiveGroups": [
+                            { "count": 42, "sum": { "tokensIn": 12000 } },
+                            { "count": 8, "sum": { "tokensIn": 3450.6 } }
+                        ]
+                    }]
+                }
+            }
+        }"#;
+        let usage =
+            parse_gemini_gateway_graphql_response(populated, 10_000, "2026-12-17T18:00:00Z")
+                .expect("gemini gateway usage");
+        assert_eq!(usage.daily_limit, 10_000);
+        assert_eq!(usage.requests_used_approx, 50);
+        assert_eq!(usage.requests_remaining_approx, 9_950);
+        assert_eq!(usage.input_tokens_approx, 15_451);
+        assert!(usage.approx);
+        assert_eq!(usage.scope, "gateway");
+        assert_eq!(usage.cached_at, "2026-12-17T18:00:00Z");
+
+        let saturated =
+            parse_gemini_gateway_graphql_response(populated, 40, "2026-12-17T18:00:00Z")
+                .expect("saturated usage");
+        assert_eq!(saturated.requests_used_approx, 50);
+        assert_eq!(saturated.requests_remaining_approx, 0);
     }
 }

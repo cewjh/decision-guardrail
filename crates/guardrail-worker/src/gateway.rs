@@ -7,8 +7,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use futures_util::future::join_all;
 use guardrail_core::config::PolicySpec;
 use guardrail_core::providers::{
-    build_http_request, mock::evaluate_mock, parse_http_response, system_one, PolicyRawOutcome,
-    ProviderRawOutput,
+    build_http_request, gemini, mock::evaluate_mock, parse_http_response, system_one,
+    PolicyRawOutcome, ProviderRawOutput,
 };
 use guardrail_core::security::{scrub_secret, ApiKey};
 use guardrail_core::types::ProviderKind;
@@ -195,10 +195,9 @@ pub fn resolve_ai_gateway_url(
         .filter(|s| !s.is_empty())?;
 
     match provider {
-        ProviderKind::GeminiDecisions => Some(format!("{gw}/google-ai-studio/v1beta/decisions")),
         ProviderKind::OpenaiDecisions => Some(format!("{gw}/openai/decisions")),
         ProviderKind::CloudflareClef => Some(format!("{gw}/workers-ai/{model}")),
-        ProviderKind::SystemOne | ProviderKind::Mock => None,
+        ProviderKind::GeminiDecisions | ProviderKind::SystemOne | ProviderKind::Mock => None,
     }
 }
 
@@ -211,8 +210,10 @@ pub struct GatewayParams<'a> {
     pub model: &'a str,
     /// Optional caller-supplied HTTPS `base_url` override.
     pub base_url: Option<&'a str>,
-    /// Optional BYOK `ApiKey` (never logged or persisted).
+    /// Optional effective `ApiKey` (caller BYOK or server-managed, never logged or persisted).
     pub api_key: Option<&'a ApiKey>,
+    /// Whether the caller supplied their own key via `X-Decision-Api-Key`.
+    pub is_byok: bool,
     /// Ordered active policy specifications.
     pub active_policies: &'a [&'a PolicySpec],
     /// Maximum concurrent chunk dispatches.
@@ -256,7 +257,7 @@ pub async fn evaluate_chunks(
         }
     }
 
-    let cached = all_cached && params.api_key.is_none() && !params.bypass_cache;
+    let cached = all_cached && !params.is_byok && !params.bypass_cache;
     (outputs, cached)
 }
 
@@ -411,7 +412,7 @@ async fn evaluate_via_http(
         api_key: params.api_key,
         cf_aig_token: cf_aig_token.as_ref(),
         requested_ids,
-        is_byok: params.api_key.is_some(),
+        is_byok: params.is_byok,
         bypass_cache: params.bypass_cache,
         using_ai_gateway,
     })
@@ -508,6 +509,16 @@ async fn execute_prepared_http(
     })?;
 
     if !(200..300).contains(&status) {
+        if dispatch.provider == ProviderKind::GeminiDecisions {
+            if let Some(refusal) =
+                gemini::try_parse_safety_refusal(status, &resp_text, dispatch.requested_ids)
+            {
+                return Ok(GatewayOutcome {
+                    raw: refusal,
+                    cached: false,
+                });
+            }
+        }
         let preview: String = resp_text.chars().take(512).collect();
         let scrubbed = scrub_all(&preview, dispatch.api_key, dispatch.cf_aig_token);
         return Err(format!("upstream HTTP {status}: {scrubbed}"));
@@ -707,7 +718,7 @@ mod tests {
         assert_eq!(
             resolve_ai_gateway_url(
                 ProviderKind::GeminiDecisions,
-                "models/gemini-decision-2",
+                "gemini-decision-2",
                 None,
                 None
             ),
@@ -716,14 +727,8 @@ mod tests {
 
         let gw = Some("https://gateway.ai.cloudflare.com/v1/acc/gw/");
         assert_eq!(
-            resolve_ai_gateway_url(
-                ProviderKind::GeminiDecisions,
-                "models/gemini-decision-2",
-                None,
-                gw
-            )
-            .as_deref(),
-            Some("https://gateway.ai.cloudflare.com/v1/acc/gw/google-ai-studio/v1beta/decisions")
+            resolve_ai_gateway_url(ProviderKind::GeminiDecisions, "gemini-decision-2", None, gw),
+            None
         );
         assert_eq!(
             resolve_ai_gateway_url(ProviderKind::OpenaiDecisions, "gpt-6-luna", None, gw)
@@ -743,7 +748,7 @@ mod tests {
         assert_eq!(
             resolve_ai_gateway_url(
                 ProviderKind::GeminiDecisions,
-                "models/gemini-decision-2",
+                "gemini-decision-2",
                 Some("https://custom.example.com/v1"),
                 gw
             ),
