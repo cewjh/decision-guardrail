@@ -1,8 +1,11 @@
 name: Deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
+  push:
     tags: ['v*.*.*']
   workflow_dispatch:
 
@@ -10,15 +13,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: false
 
 jobs:
   deploy-cloudflare:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Check Cloudflare deploy secrets
         id: cf_secrets
         env:
@@ -58,8 +68,15 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         if: steps.cf_secrets.outputs.ready == 'true'
-      - name: Install worker-build
+      - name: Cache worker-build binary
         if: steps.cf_secrets.outputs.ready == 'true'
+        id: cache_worker_build
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/worker-build
+          key: worker-build-${{ runner.os }}-${{ hashFiles('crates/guardrail-worker/Cargo.toml') }}
+      - name: Install worker-build
+        if: steps.cf_secrets.outputs.ready == 'true' && steps.cache_worker_build.outputs.cache-hit != 'true'
         run: cargo install --locked worker-build
       - name: Deploy Worker & Static Assets to Cloudflare
         if: steps.cf_secrets.outputs.ready == 'true'
