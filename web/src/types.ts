@@ -103,6 +103,34 @@ export interface RateLimitInfo {
   max_requests: number;
 }
 
+/** Rate limit configuration for Gemini Decisions API. */
+export interface GeminiRateLimits {
+  rpm: number;
+  tpm: number;
+  rpd: number;
+}
+
+/** Approximate daily Gemini usage tracked via AI Gateway. */
+export interface GeminiUsageToday {
+  daily_limit: number;
+  requests_used_approx: number;
+  requests_remaining_approx: number;
+  input_tokens_approx: number;
+  approx: boolean;
+  scope: string;
+  cached_at: string;
+}
+
+/** Hosted Gemini Decisions API status metadata. */
+export interface GeminiStatus {
+  enabled: boolean;
+  provider: ProviderKind;
+  model: string;
+  tier: string;
+  limits: GeminiRateLimits;
+  usage_today: GeminiUsageToday | null;
+}
+
 /** Response payload for GET /v1/demo/status on hosted Workers. */
 export interface DemoStatusResponse {
   mode: string;
@@ -111,6 +139,7 @@ export interface DemoStatusResponse {
   model_info: DemoModelInfo;
   neurons_quota: NeuronsQuota | null;
   rate_limit: RateLimitInfo;
+  gemini_status?: GeminiStatus;
 }
 
 /** Supported preset language options in the playground. */

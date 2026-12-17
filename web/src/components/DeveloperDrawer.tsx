@@ -34,6 +34,7 @@ interface DeveloperDrawerProps {
   curlSnippet: string;
   rawResponse: EvaluationResponse | null;
   isHostedDemo: boolean;
+  geminiHostedEnabled?: boolean;
 }
 
 /**
@@ -66,6 +67,7 @@ export function DeveloperDrawer({
   curlSnippet,
   rawResponse,
   isHostedDemo,
+  geminiHostedEnabled = false,
 }: DeveloperDrawerProps) {
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
@@ -349,7 +351,9 @@ export function DeveloperDrawer({
                     </option>
                     <option value="cloudflare_clef">cloudflare_clef (@cf/cloudflare/clef-2)</option>
                     <option value="gemini_decisions">
-                      gemini_decisions (models/gemini-decision-2)
+                      {geminiHostedEnabled
+                        ? 'gemini_decisions (gemini-decision-2 · Free Tier)'
+                        : 'gemini_decisions (gemini-decision-2)'}
                     </option>
                     <option value="openai_decisions">openai_decisions (gpt-6-luna)</option>
                     <option value="system_one">system_one (jev-1.16.0)</option>

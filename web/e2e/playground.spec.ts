@@ -336,4 +336,194 @@ test.describe('Decision Guardrail Playground E2E', () => {
 
     assertCleanRun(tracker);
   });
+
+  test('switches providers from top-right header selector and updates status strip, drawer, and cURL', async ({
+    page,
+  }) => {
+    const tracker = attachErrorTracker(page);
+    const isLiveE2E = process.env.LIVE_E2E === '1';
+
+    if (!isLiveE2E) {
+      await page.route('**/v1/demo/status', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            mode: 'hosted_demo',
+            default_provider: 'cloudflare_clef',
+            default_model: '@cf/cloudflare/clef-2',
+            model_info: {
+              name: '@cf/cloudflare/clef-2',
+              description: 'Cloudflare Clef 2 decision model',
+              cached_at: '2026-12-17T00:00:00Z',
+            },
+            neurons_quota: {
+              daily_limit: 10000,
+              used_approx: 120,
+              remaining_approx: 9880,
+              approx: true,
+              cached_at: '2026-12-17T00:00:00Z',
+            },
+            gemini_status: {
+              enabled: true,
+              provider: 'gemini_decisions',
+              model: 'gemini-decision-2',
+              tier: 'free',
+              limits: { rpm: 200, tpm: 50000, rpd: 10000 },
+              usage_today: null,
+            },
+            rate_limit: { window_seconds: 60, max_requests: 20 },
+          }),
+        });
+      });
+
+      await page.route('**/v1/evaluate', async (route) => {
+        const req = route.request();
+        const hasByok = Boolean(req.headers()['x-decision-api-key']);
+        let body: { policies?: string[]; provider?: string } = {};
+        try {
+          body = (req.postDataJSON() as { policies?: string[]; provider?: string }) ?? {};
+        } catch {
+          body = {};
+        }
+
+        if (body.provider === 'gemini_decisions' && !hasByok) {
+          const reqPolicies =
+            Array.isArray(body.policies) && body.policies.length > 0
+              ? body.policies
+              : [
+                  'fraud',
+                  'prompt_injection',
+                  'pii_leak',
+                  'aggression',
+                  'self_harm_illegal',
+                  'advertisement',
+                ];
+
+          const policies = reqPolicies.map((id, idx) => {
+            const isFraud = id === 'fraud';
+            const prob = isFraud ? 0.92 : 0.04;
+            return {
+              id,
+              label: id,
+              raw_probability: prob,
+              probability: prob,
+              verdict: isFraud ? 'BLOCK' : 'ALLOW',
+              thresholds: { escalate_min: 0.35, block_min: 0.72 },
+              priority: 100 - idx,
+              status: 'scored',
+            };
+          });
+
+          const winning = reqPolicies.includes('fraud') ? 'fraud' : reqPolicies[0];
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              request_id: 'req_gemini_mock_e2e',
+              trace_id: '0123456789abcdef0123456789abcdef',
+              verdict: 'BLOCK',
+              winning_policy: winning,
+              policies,
+              meta: {
+                provider: 'gemini_decisions',
+                model: 'gemini-decision-2',
+                policy_version: '2026-12-17.1',
+                local_ms: 2,
+                upstream_ms: 145,
+                total_ms: 147,
+                input_tokens: 80,
+                chunks: 1,
+                cached: false,
+                byok: false,
+              },
+            }),
+          });
+          return;
+        }
+
+        await route.continue();
+      });
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const demoStatusPromise = page.waitForResponse(
+      (res) => res.url().endsWith('/v1/demo/status') && res.status() === 200,
+    );
+    const policiesPromise = page.waitForResponse(
+      (res) => res.url().endsWith('/v1/policies') && res.status() === 200,
+    );
+    await page.goto('/');
+    const [demoStatusRes] = await Promise.all([demoStatusPromise, policiesPromise]);
+    const demoStatusJson = (await demoStatusRes.json()) as {
+      neurons_quota?: unknown | null;
+    };
+
+    const headerSelect = page.getByTestId('header-provider-select');
+    await expect(headerSelect).toBeVisible();
+    await expect(headerSelect).toHaveValue('cloudflare_clef');
+    if (demoStatusJson.neurons_quota) {
+      await expect(page.getByTestId('demo-status-strip')).toContainText('Neurons');
+    }
+
+    const evalRequestsOnSwitch: string[] = [];
+    const onSwitchRequest = (req: Request) => {
+      if (req.url().endsWith('/v1/evaluate')) {
+        evalRequestsOnSwitch.push(`${req.method()} ${req.url()}`);
+      }
+    };
+    page.on('request', onSwitchRequest);
+    await headerSelect.selectOption('gemini_decisions');
+    await expect(headerSelect).toHaveValue('gemini_decisions');
+    expect(evalRequestsOnSwitch).toEqual([]);
+    page.off('request', onSwitchRequest);
+
+    const geminiQuota = page.getByTestId('gemini-status-quota');
+    await expect(geminiQuota).toBeVisible();
+    if (isLiveE2E) {
+      await expect(geminiQuota).toContainText('RPD');
+    } else {
+      await expect(geminiQuota).toContainText('10K RPD');
+    }
+
+    await page.getByTestId('developer-drawer-toggle').click();
+    await page.getByTestId('tab-byok').click();
+    await expect(page.getByTestId('provider-select')).toHaveValue('gemini_decisions');
+    await page.getByTestId('tab-inspector').click();
+    await expect(page.getByTestId('curl-preview')).toContainText('"provider": "gemini_decisions"');
+
+    const evalPromise = page.waitForResponse(
+      (res) => res.url().endsWith('/v1/evaluate') && res.request().method() === 'POST',
+    );
+    await page.getByTestId('preset-en-fraud').click();
+    const evalRes = await evalPromise;
+    expect(evalRes.status()).toBe(200);
+    await expect(page.getByTestId('meta-provider')).toHaveText('gemini_decisions');
+    const verdictBadge = page.getByTestId('verdict-badge');
+    await expect(verdictBadge).toBeVisible();
+    await expect(verdictBadge).toHaveText(/^(BLOCK|ESCALATE)$/);
+
+    await headerSelect.selectOption('cloudflare_clef');
+    await expect(headerSelect).toHaveValue('cloudflare_clef');
+    if (demoStatusJson.neurons_quota) {
+      await expect(page.getByTestId('demo-status-strip')).toContainText('Neurons');
+    }
+    await expect(page.getByTestId('curl-preview')).not.toContainText(
+      '"provider": "gemini_decisions"',
+    );
+
+    const desktopOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(desktopOverflow).toBe(false);
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(mobileOverflow).toBe(false);
+
+    assertCleanRun(tracker);
+  });
 });

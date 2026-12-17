@@ -221,6 +221,16 @@ export function App() {
     setThresholdOverrides({});
   };
 
+  const handleProviderSelect = (next: ProviderKind | '') => {
+    const collapseCloudflareToDefault = demoStatus?.default_provider === 'cloudflare_clef';
+    const normalized: ProviderKind | '' =
+      next === '' || (collapseCloudflareToDefault && next === 'cloudflare_clef') ? '' : next;
+    if (normalized !== providerOverride) {
+      setModelOverride('');
+    }
+    setProviderOverride(normalized);
+  };
+
   const simulated = useMemo(() => {
     if (!rawResponse) {
       return null;
@@ -257,7 +267,12 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#09090B] text-[#F4F4F5]">
-      <HeaderBar demoStatus={demoStatus} policyVersion={policyVersion} />
+      <HeaderBar
+        demoStatus={demoStatus}
+        policyVersion={policyVersion}
+        selectedProvider={providerOverride}
+        onProviderChange={handleProviderSelect}
+      />
 
       <main className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6 sm:py-6">
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -305,7 +320,7 @@ export function App() {
           onResetThresholds={handleResetThresholds}
           isWhatIfModified={hasWhatIfModifications}
           providerOverride={providerOverride}
-          onProviderChange={setProviderOverride}
+          onProviderChange={handleProviderSelect}
           modelOverride={modelOverride}
           onModelChange={setModelOverride}
           baseUrlOverride={baseUrlOverride}
@@ -317,6 +332,7 @@ export function App() {
           curlSnippet={curlSnippet}
           rawResponse={rawResponse}
           isHostedDemo={demoStatus !== null}
+          geminiHostedEnabled={demoStatus?.gemini_status?.enabled === true}
         />
       </main>
     </div>

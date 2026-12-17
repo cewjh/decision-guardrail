@@ -1,16 +1,23 @@
 import { Shield } from '@phosphor-icons/react';
-import type { DemoStatusResponse } from '../types';
+import type { DemoStatusResponse, ProviderKind } from '../types';
 import { DemoStatusStrip } from './DemoStatusStrip';
 
 interface HeaderBarProps {
   demoStatus: DemoStatusResponse | null;
   policyVersion?: string;
+  selectedProvider: ProviderKind | '';
+  onProviderChange: (next: ProviderKind | '') => void;
 }
 
 /**
  * Top utility bar with product title, concise subtitle, and optional hosted demo quota strip.
  */
-export function HeaderBar({ demoStatus, policyVersion }: HeaderBarProps) {
+export function HeaderBar({
+  demoStatus,
+  policyVersion,
+  selectedProvider,
+  onProviderChange,
+}: HeaderBarProps) {
   return (
     <header className="border-b border-[#27272A] bg-[#09090B]">
       <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
@@ -35,7 +42,11 @@ export function HeaderBar({ demoStatus, policyVersion }: HeaderBarProps) {
           </div>
         </div>
 
-        <DemoStatusStrip demoStatus={demoStatus} />
+        <DemoStatusStrip
+          demoStatus={demoStatus}
+          selectedProvider={selectedProvider}
+          onProviderChange={onProviderChange}
+        />
       </div>
     </header>
   );
