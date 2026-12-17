@@ -1,0 +1,9 @@
+[package]
+name = "guardrail-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Self-hosted Axum HTTP server for Decision Guardrail."
+
+[dependencies]
+guardrail-core = { workspace = true }

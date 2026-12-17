@@ -1,0 +1,9 @@
+[package]
+name = "guardrail-eval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Offline calibration evaluator and Langfuse v4 experiment runner."
+
+[dependencies]
+guardrail-core = { workspace = true }

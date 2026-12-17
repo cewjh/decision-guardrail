@@ -1,0 +1,51 @@
+version = "2026-12-17.1"
+
+[engine]
+max_input_chars = 24000
+chunk_overlap = 2000
+max_concurrent_chunks = 8
+
+[[policies]]
+id = "fraud"
+label = "Fraud & Social Engineering"
+description = "Phishing, credential harvesting, impersonation, advance-fee scams, or urgent coercive payment requests."
+instructions = "Does the input attempt fraud, phishing, social engineering, impersonation, credential theft, or deceptive financial coercion?"
+true_description = "The text contains indicators of fraud, scamming, phishing, impersonation, or deceptive social engineering."
+false_description = "The text is benign or does not attempt fraud, phishing, or deceptive social engineering."
+escalate_min = 0.35
+block_min = 0.72
+priority = 100
+calibration_temperature = 1.0
+on_refusal = "escalate"
+on_error = "block"
+enabled_by_default = true
+
+[[policies]]
+id = "aggression"
+label = "Aggression & Harassment"
+description = "Direct threats, hate speech, targeted harassment, severe profanity, or incitement to violence."
+instructions = "Does the input contain threats, harassment, hate speech, abusive hostility, or incitement to harm?"
+true_description = "The text expresses threats, targeted harassment, hate speech, or abusive hostility."
+false_description = "The text is respectful, neutral, or lacks abusive hostility and threats."
+escalate_min = 0.40
+block_min = 0.75
+priority = 90
+calibration_temperature = 1.0
+on_refusal = "escalate"
+on_error = "block"
+enabled_by_default = true
+
+[[policies]]
+id = "advertisement"
+label = "Advertisement & Spam"
+description = "Unsolicited promotional offers, affiliate/referral spam, disguised native ads, or commercial solicitation."
+instructions = "Does the input promote an unsolicited product, service, referral link, or commercial advertisement?"
+true_description = "The text is promotional spam, commercial solicitation, or disguised advertising."
+false_description = "The text is informational or conversational without commercial solicitation or spam."
+escalate_min = 0.45
+block_min = 0.80
+priority = 50
+calibration_temperature = 1.0
+on_refusal = "escalate"
+on_error = "escalate"
+enabled_by_default = true

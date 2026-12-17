@@ -1,0 +1,22 @@
+[workspace]
+members = [
+  "crates/guardrail-core",
+  "crates/guardrail-server",
+  "crates/guardrail-worker",
+  "crates/guardrail-eval",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+guardrail-core = { path = "crates/guardrail-core" }
+secrecy = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+toml = "0.8"
+zeroize = "1.8"
