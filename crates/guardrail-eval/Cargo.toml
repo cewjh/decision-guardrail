@@ -6,4 +6,12 @@ license.workspace = true
 description = "Offline calibration evaluator and Langfuse v4 experiment runner."
 
 [dependencies]
+clap = { version = "4.5", features = ["derive"] }
 guardrail-core = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1.43", features = ["macros", "net", "rt-multi-thread", "time", "io-util"] }
+uuid = { version = "1.11", features = ["v4"] }
+zeroize = { workspace = true }

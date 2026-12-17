@@ -250,10 +250,10 @@ enabled_by_default = true
 - [x] **Commit 5:** `feat(worker): add Cloudflare Workers Rust/Wasm API, AI Gateway, tiered caching, and demo status`
   - Files: `crates/guardrail-worker/src/**`, `wrangler.toml`
   - Proof: `cargo check -p guardrail-worker --target wasm32-unknown-unknown` and `worker-build` succeed.
-- [ ] **Commit 6:** `feat(web): build Graphite Dark playground, What-If simulator, and Playwright E2E suite`
+- [x] **Commit 6:** `feat(web): build Graphite Dark playground, What-If simulator, and Playwright E2E suite`
   - Files: `web/**`
   - Proof: `pnpm --dir web typecheck && pnpm --dir web build && pnpm --dir web test && pnpm --dir web test:e2e` pass.
-- [ ] **Commit 7:** `feat(eval): add Rust calibration eval CLI, EN/TR golden datasets, and Langfuse v4 experiments`
+- [x] **Commit 7:** `feat(eval): add Rust calibration eval CLI, EN/TR golden datasets, and Langfuse v4 experiments`
   - Files: `crates/guardrail-eval/src/**`, `evals/**`
   - Proof: `cargo run -p guardrail-eval -- offline --fixtures evals/fixtures/mock_probs.jsonl` passes.
 - [ ] **Commit 8:** `docs(readme): add hiring-focused README, threat model, ADRs, benchmarks, and screenshots`
