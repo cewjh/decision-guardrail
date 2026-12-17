@@ -1,13 +1,12 @@
 # NOW — Current Workspace State
 
 - **Last updated:** 2026-12-17
-- **Current milestone:** Policy bundle `v2026-12-17.3` (8 policies: 6 default-active + 2 opt-in) with EN/TR segmented collapsible Playground presets verified locally (70 Rust tests, 12 Vitest tests, Playwright E2E, offline `guardrail-eval` 6/6 gates PASS) and pushed to `main`.
+- **Current milestone:** Policy bundle `v2026-12-17.3` (8 policies: 6 default-active + 2 opt-in) with EN/TR segmented collapsible Playground presets deployed live (`https://decision-guardrail.cewjh-i.workers.dev`), verified with live Playwright E2E (`1 passed`), 62-sample live holdout eval (`Macro PR-AUC 0.8666`, `ECE-15 0.0927`, `6/6` gates PASS), `70` Rust tests, and `12` Vitest tests.
 
 ## Next, in Order
-1. Deploy `v2026-12-17.3` to Cloudflare Workers (`wrangler deploy`) and run live `guardrail-eval` + `browser` E2E against the updated `workers.dev` deployment when ready.
-2. Add optional `CLOUDFLARE_API_TOKEN` GitHub secret to enable automated Cloudflare CD in `.github/workflows/deploy.yml` (currently `CLOUDFLARE_ACCOUNT_ID` and `LANGFUSE_*` are set).
-3. Optionally add `CF_ANALYTICS_TOKEN` (`Account Analytics Read` + `Workers AI Read`) Worker secret to display live daily Neurons quota in `/v1/demo/status`.
-4. Optional follow-up: lightweight Unicode/homoglyph normalization pre-pass or larger model routing for ultra-short ASCII+leetspeak edge cases.
+1. Add optional `CLOUDFLARE_API_TOKEN` GitHub secret to enable automated Cloudflare CD in `.github/workflows/deploy.yml` (currently `CLOUDFLARE_ACCOUNT_ID` and `LANGFUSE_*` are set).
+2. Optionally add `CF_ANALYTICS_TOKEN` (`Account Analytics Read` + `Workers AI Read`) Worker secret to display live daily Neurons quota in `/v1/demo/status`.
+3. Optional follow-up: improve `pii_leak` detection (dedicated structural validators alongside semantic score) and lightweight Unicode/homoglyph normalization for ultra-short ASCII+leetspeak edge cases.
 
 ## Locked Decisions
 - **Product & UI:** English UI, Graphite Dark (`#09090B` / `#111114`), 3-second TTV single-screen Playground with EN/TR segmented language toggle + progressive-disclosure presets (5 primary + 4 collapsible secondary per language) and opt-in policy auto-activation, collapsed 3-tab Developer Drawer (What-If Threshold Simulator, BYOK & Provider Selector, API Inspector), declarative `config/policies.toml` (`fraud`, `aggression`, `advertisement`, `prompt_injection`, `self_harm_illegal`, `pii_leak`, plus opt-in `unsafe_action`, `regulated_advice`).
