@@ -1,10 +1,19 @@
 # Threat Model — Decision Guardrail
 
-## 1. Protected Assets & Trust Boundaries
+## 1. Protected Assets, Storage Boundaries & Trust Model
 
 1. **Server-Side Provider Credentials (`DECISION_API_KEY`, `LANGFUSE_SECRET_KEY`, `CF_ANALYTICS_TOKEN`):** Configured via environment variables or Cloudflare Worker secrets; never exposed in HTTP responses, client JS bundles, or public git history.
 2. **Caller BYOK Credentials (`X-Decision-Api-Key`):** Transient per-request header supplied by playground visitors or API integrators; lives strictly in request memory (`ApiKey(SecretString)` / `Zeroizing<String>`).
 3. **Policy Integrity & Verdict Determinism:** Ensuring upstream errors, partial refusals, or malformed responses never silently degrade into `ALLOW`.
+
+### Secret Storage & Sync Matrix
+
+| Layer | Keys Stored | Sync / Hygiene Rule |
+| --- | --- | --- |
+| **Local dev (`.env`, `.dev.vars`)** | `DECISION_API_KEY`, `LANGFUSE_*`, `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN` | Gitignored (`.gitignore`); only `.env.example` contains blank placeholders. |
+| **GitHub Actions Secrets (CI/CD)** | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `LANGFUSE_*` (optional `DECISION_API_KEY`) | Used by `deploy.yml` (`deploy-cloudflare`) and manual `live-evals`; never printed in workflow logs. |
+| **Cloudflare Worker Secrets (Live Edge)** | `CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`, `LANGFUSE_HOST`, `LANGFUSE_SECRET_KEY` | `CF_ANALYTICS_TOKEN` is synced from GitHub Secrets on `main` CD via `wrangler secret put`. |
+| **Caller BYOK (`X-Decision-Api-Key`)** | Caller-supplied `Gemini`, `OpenAI`, or `System One` API key | Never persisted to disk, KV, Worker cache, AI Gateway logs, or Langfuse telemetry. |
 
 ## 2. In-Scope Threats & Enforced Mitigations
 

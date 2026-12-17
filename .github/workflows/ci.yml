@@ -127,7 +127,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check repo hygiene and banned README hype words
         run: |
-          if grep -rnE 'file:///[A-Za-z/]|sk-lf-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|sk-(proj|live|test)-[A-Za-z0-9_-]{16,}' AGENTS.md docs/ web/ crates/ README.md 2>/dev/null; then
+          if grep -rnE 'file:///[A-Za-z/]|sk-lf-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|sk-(proj|svcacct|admin|live|test)-[A-Za-z0-9_-]{16,}|cf(ut|at|k)_[A-Za-z0-9._-]{24,}|gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{30,}' AGENTS.md docs/ web/ crates/ README.md 2>/dev/null; then
             echo "Forbidden local link or secret pattern found" >&2
             exit 1
           fi

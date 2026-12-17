@@ -7,7 +7,7 @@ if [ -n "$staged_files" ]; then
   for f in $staged_files; do
     case "$f" in
       *.md|*.toml|*.yml|*.yaml|*.rs|*.ts|*.tsx|*.json)
-        if [ -f "$f" ] && grep -Eq 'file:///[A-Za-z/]|sk-lf-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|sk-(proj|live|test)-[A-Za-z0-9_-]{16,}' "$f"; then
+        if [ -f "$f" ] && grep -Eq 'file:///[A-Za-z/]|sk-lf-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|sk-(proj|svcacct|admin|live|test)-[A-Za-z0-9_-]{16,}|cf(ut|at|k)_[A-Za-z0-9._-]{24,}|gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{30,}' "$f"; then
           echo "Blocked: forbidden local file:// path link or secret pattern detected in $f" >&2
           exit 1
         fi
