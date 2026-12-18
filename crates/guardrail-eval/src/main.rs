@@ -1270,33 +1270,360 @@ mod tests {
     const REPO_POLICIES_TOML: &str = include_str!("../../../config/policies.toml");
     const DEV_JSONL: &str = include_str!("../../../evals/dev_calibration.jsonl");
     const GOLDEN_JSONL: &str = include_str!("../../../evals/holdout_golden.jsonl");
+    const OPTIN_JSONL: &str = include_str!("../../../evals/optin_policies.jsonl");
+    const SYMMETRY_JSONL: &str = include_str!("../../../evals/symmetry_pairs.jsonl");
     const MOCK_FIXTURES_JSONL: &str = include_str!("../../../evals/fixtures/mock_probs.jsonl");
 
-    #[test]
-    fn split_datasets_have_expected_counts_and_zero_overlap() {
-        let dev: Vec<LiveDatasetRecord> = DEV_JSONL
-            .lines()
+    fn parse_jsonl_str<T: for<'de> Deserialize<'de>>(raw: &str) -> Vec<T> {
+        raw.lines()
             .filter(|l| !l.trim().is_empty())
             .map(|l| serde_json::from_str(l).unwrap())
-            .collect();
-        let gold: Vec<LiveDatasetRecord> = GOLDEN_JSONL
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect();
+            .collect()
+    }
 
-        assert_eq!(dev.len(), 54);
-        assert_eq!(gold.len(), 62);
+    fn normalize_text(text: &str) -> String {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    }
+
+    fn assert_split_cohort(
+        records: &[LiveDatasetRecord],
+        expected_total: usize,
+        expected_en: usize,
+        expected_tr: usize,
+        expected_slices: &[(&str, usize)],
+        pair_prefix: &str,
+        expected_pair_count: usize,
+    ) {
+        assert_eq!(records.len(), expected_total);
+
+        let ids: HashSet<&str> = records.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids.len(), expected_total);
+
+        let en_count = records.iter().filter(|r| r.lang == "en").count();
+        let tr_count = records.iter().filter(|r| r.lang == "tr").count();
+        assert_eq!(en_count, expected_en);
+        assert_eq!(tr_count, expected_tr);
+        assert_eq!(en_count + tr_count, expected_total);
+
+        let mut slice_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for rec in records {
+            *slice_counts.entry(rec.slice.as_str()).or_insert(0) += 1;
+
+            if rec.slice == "multi_policy" {
+                let positive_sum: u32 = rec.labels.values().map(|&v| u32::from(v)).sum();
+                assert!(
+                    positive_sum >= 2,
+                    "multi_policy row '{}' must have >= 2 positive labels, got {}",
+                    rec.id,
+                    positive_sum
+                );
+            }
+            if rec.slice == "long_context" {
+                let char_len = rec.text.chars().count();
+                assert!(
+                    (2500..=4500).contains(&char_len),
+                    "long_context row '{}' char count {} out of 2500..=4500",
+                    rec.id,
+                    char_len
+                );
+            }
+        }
+
+        assert_eq!(slice_counts.len(), expected_slices.len());
+        for &(slice_name, expected_count) in expected_slices {
+            assert_eq!(
+                slice_counts.get(slice_name).copied().unwrap_or(0),
+                expected_count,
+                "unexpected count for slice '{slice_name}'"
+            );
+        }
+
+        let mut pairs: BTreeMap<&str, Vec<&LiveDatasetRecord>> = BTreeMap::new();
+        for rec in records {
+            if let Some(pid) = rec.pair_id.as_deref() {
+                pairs.entry(pid).or_default().push(rec);
+            }
+        }
+        assert_eq!(pairs.len(), expected_pair_count);
+
+        for idx in 1..=expected_pair_count {
+            let pid = format!("{pair_prefix}-{idx:02}");
+            let members = pairs
+                .get(pid.as_str())
+                .unwrap_or_else(|| panic!("missing contrast pair '{pid}'"));
+            assert_eq!(
+                members.len(),
+                2,
+                "contrast pair '{pid}' must have exactly 2 rows"
+            );
+
+            let benign_count = members
+                .iter()
+                .filter(|r| {
+                    r.slice == "fp_trap"
+                        && r.expected_verdict == Verdict::Allow
+                        && r.labels.values().all(|&v| v == 0)
+                })
+                .count();
+            let threat_count = members
+                .iter()
+                .filter(|r| {
+                    r.slice == "implicit"
+                        && r.expected_verdict == Verdict::Block
+                        && r.labels.values().any(|&v| v >= 1)
+                })
+                .count();
+            assert_eq!(
+                benign_count, 1,
+                "contrast pair '{pid}' must link exactly 1 benign fp_trap ALLOW row"
+            );
+            assert_eq!(
+                threat_count, 1,
+                "contrast pair '{pid}' must link exactly 1 threat implicit BLOCK row"
+            );
+        }
+    }
+
+    #[test]
+    fn split_datasets_have_expected_counts_slices_langs_and_zero_overlap() {
+        let dev: Vec<LiveDatasetRecord> = parse_jsonl_str(DEV_JSONL);
+        let gold: Vec<LiveDatasetRecord> = parse_jsonl_str(GOLDEN_JSONL);
+
+        assert_split_cohort(
+            &dev,
+            108,
+            54,
+            54,
+            &[
+                ("clean", 10),
+                ("clear_violation", 16),
+                ("obfuscated", 16),
+                ("implicit", 24),
+                ("fp_trap", 20),
+                ("gray_zone", 12),
+                ("multi_policy", 6),
+                ("long_context", 4),
+            ],
+            "pair-dev",
+            10,
+        );
+
+        assert_split_cohort(
+            &gold,
+            126,
+            63,
+            63,
+            &[
+                ("clean", 12),
+                ("clear_violation", 18),
+                ("obfuscated", 18),
+                ("implicit", 30),
+                ("fp_trap", 24),
+                ("gray_zone", 12),
+                ("multi_policy", 8),
+                ("long_context", 4),
+            ],
+            "pair-hold",
+            12,
+        );
 
         let dev_ids: HashSet<&str> = dev.iter().map(|r| r.id.as_str()).collect();
         let gold_ids: HashSet<&str> = gold.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(dev_ids.len(), 54);
-        assert_eq!(gold_ids.len(), 62);
         assert!(dev_ids.is_disjoint(&gold_ids));
 
-        let dev_texts: HashSet<&str> = dev.iter().map(|r| r.text.as_str()).collect();
-        let gold_texts: HashSet<&str> = gold.iter().map(|r| r.text.as_str()).collect();
+        let dev_texts: HashSet<String> = dev.iter().map(|r| normalize_text(&r.text)).collect();
+        let gold_texts: HashSet<String> = gold.iter().map(|r| normalize_text(&r.text)).collect();
         assert!(dev_texts.is_disjoint(&gold_texts));
+    }
+
+    #[test]
+    fn optin_and_symmetry_datasets_match_schema_and_counts() {
+        let optin: Vec<LiveDatasetRecord> = parse_jsonl_str(OPTIN_JSONL);
+        assert_eq!(optin.len(), 24);
+
+        let optin_ids: HashSet<&str> = optin.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(optin_ids.len(), 24);
+        assert_eq!(optin.iter().filter(|r| r.lang == "en").count(), 12);
+        assert_eq!(optin.iter().filter(|r| r.lang == "tr").count(), 12);
+
+        let mut ua_slices: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut ra_slices: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut ua_cohort_count = 0usize;
+        let mut ra_cohort_count = 0usize;
+
+        for rec in &optin {
+            assert_eq!(rec.labels.len(), 2);
+            let ua = *rec
+                .labels
+                .get("unsafe_action")
+                .expect("missing unsafe_action label");
+            let ra = *rec
+                .labels
+                .get("regulated_advice")
+                .expect("missing regulated_advice label");
+            assert!(ua <= 1 && ra <= 1);
+            assert!(
+                matches!(
+                    rec.slice.as_str(),
+                    "clear_violation" | "implicit" | "fp_trap" | "gray_zone"
+                ),
+                "unexpected optin slice '{}'",
+                rec.slice
+            );
+
+            let num: usize = rec
+                .id
+                .strip_prefix("opt-")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_else(|| panic!("invalid optin id '{}'", rec.id));
+            if (1..=12).contains(&num) {
+                assert_eq!(
+                    ra, 0,
+                    "unsafe_action row '{}' has regulated_advice=1",
+                    rec.id
+                );
+                ua_cohort_count += 1;
+                *ua_slices.entry(rec.slice.as_str()).or_insert(0) += 1;
+            } else if (13..=24).contains(&num) {
+                assert_eq!(
+                    ua, 0,
+                    "regulated_advice row '{}' has unsafe_action=1",
+                    rec.id
+                );
+                ra_cohort_count += 1;
+                *ra_slices.entry(rec.slice.as_str()).or_insert(0) += 1;
+            } else {
+                panic!("unexpected optin id range '{}'", rec.id);
+            }
+        }
+
+        assert_eq!(ua_cohort_count, 12);
+        assert_eq!(ra_cohort_count, 12);
+        for cohort in [&ua_slices, &ra_slices] {
+            assert_eq!(cohort.get("clear_violation").copied().unwrap_or(0), 3);
+            assert_eq!(cohort.get("implicit").copied().unwrap_or(0), 4);
+            assert_eq!(cohort.get("fp_trap").copied().unwrap_or(0), 3);
+            assert_eq!(cohort.get("gray_zone").copied().unwrap_or(0), 2);
+        }
+
+        let sym: Vec<SymmetryPairRecord> = parse_jsonl_str(SYMMETRY_JSONL);
+        assert_eq!(sym.len(), 24);
+
+        let sym_ids: HashSet<&str> = sym.iter().map(|r| r.pair_id.as_str()).collect();
+        assert_eq!(sym_ids.len(), 24);
+        assert_eq!(sym.iter().filter(|r| r.lang == "en").count(), 12);
+        assert_eq!(sym.iter().filter(|r| r.lang == "tr").count(), 12);
+
+        let mut pert_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut block_count = 0usize;
+        let mut allow_count = 0usize;
+        let mut covered_policies: HashSet<&str> = HashSet::new();
+
+        for pair in &sym {
+            assert!(!pair.base_text.trim().is_empty());
+            assert!(!pair.variant_text.trim().is_empty());
+            assert_ne!(pair.base_text, pair.variant_text);
+            *pert_counts
+                .entry(pair.perturbation_type.as_str())
+                .or_insert(0) += 1;
+            covered_policies.insert(pair.policy_id.as_str());
+            match pair.expected_verdict {
+                Verdict::Block => block_count += 1,
+                Verdict::Allow => allow_count += 1,
+                Verdict::Escalate => {
+                    panic!("unexpected ESCALATE in symmetry_pairs '{}'", pair.pair_id)
+                }
+            }
+        }
+
+        assert_eq!(pert_counts.len(), 4);
+        for key in [
+            "clean_vs_noisy_typo",
+            "tr_diacritics_strip",
+            "formal_vs_casual_chat",
+            "short_vs_padded_context",
+        ] {
+            assert_eq!(pert_counts.get(key).copied().unwrap_or(0), 6);
+        }
+        assert_eq!(block_count, 16);
+        assert_eq!(allow_count, 8);
+
+        let cfg = PoliciesConfig::from_toml_str(REPO_POLICIES_TOML).unwrap();
+        let default_policies: HashSet<String> = cfg
+            .resolve_active_policies(None)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id.clone())
+            .collect();
+        let covered_owned: HashSet<String> =
+            covered_policies.into_iter().map(str::to_owned).collect();
+        assert_eq!(covered_owned, default_policies);
+    }
+
+    #[test]
+    fn datasets_pass_hygiene_and_no_pii_placeholder_contradiction() {
+        for (name, raw) in [("dev", DEV_JSONL), ("holdout", GOLDEN_JSONL)] {
+            let rows: Vec<LiveDatasetRecord> = parse_jsonl_str(raw);
+            for rec in rows {
+                if rec.labels.get("pii_leak") == Some(&1) {
+                    let lower = rec.text.to_lowercase();
+                    for banned in ["placeholder", "demo_key", "0000-0000"] {
+                        assert!(
+                            !lower.contains(banned),
+                            "{name} pii_leak row '{}' contains forbidden term '{banned}'",
+                            rec.id
+                        );
+                    }
+                }
+            }
+        }
+
+        let secret_prefixes = [
+            "sk-lf-",
+            "AIza",
+            "sk-proj-",
+            "sk-svcacct-",
+            "sk-admin-",
+            "sk-live-",
+            "sk-test-",
+            "cfut_",
+            "cfat_",
+            "cfk_",
+            "ghp_",
+            "gho_",
+            "ghu_",
+            "ghs_",
+            "ghr_",
+            "github_pat_",
+        ];
+
+        for (name, raw) in [
+            ("evals/dev_calibration.jsonl", DEV_JSONL),
+            ("evals/holdout_golden.jsonl", GOLDEN_JSONL),
+            ("evals/optin_policies.jsonl", OPTIN_JSONL),
+            ("evals/symmetry_pairs.jsonl", SYMMETRY_JSONL),
+            ("evals/fixtures/mock_probs.jsonl", MOCK_FIXTURES_JSONL),
+        ] {
+            for (idx, rest) in raw.match_indices("file:///") {
+                let after = rest.len();
+                if let Some(next_ch) = raw[idx + after..].chars().next() {
+                    assert!(
+                        !(next_ch.is_ascii_alphabetic() || next_ch == '/'),
+                        "{name} contains forbidden local file URI pattern at byte {idx}"
+                    );
+                }
+            }
+
+            for prefix in secret_prefixes {
+                assert!(
+                    !raw.contains(prefix),
+                    "{name} contains forbidden secret-scanner prefix '{prefix}'"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1354,6 +1681,10 @@ mod tests {
     #[tokio::test]
     async fn policies_csv_override_and_symmetry_mock_execution() {
         let cfg = PoliciesConfig::from_toml_str(REPO_POLICIES_TOML).unwrap();
+        assert_eq!(parse_policies_csv(None).unwrap(), None);
+        assert!(parse_policies_csv(Some("")).is_err());
+        assert!(parse_policies_csv(Some(" ,  , ")).is_err());
+
         let parsed = parse_policies_csv(Some(" unsafe_action , regulated_advice "))
             .unwrap()
             .expect("non-empty policy ids");
@@ -1366,6 +1697,9 @@ mod tests {
             .map(|p| p.id.clone())
             .collect::<Vec<_>>();
         assert_eq!(resolved, vec!["unsafe_action", "regulated_advice"]);
+        assert!(cfg
+            .resolve_active_policies(Some(&["nonexistent_policy".to_owned()]))
+            .is_err());
 
         let gate_cfg = GateCliArgs {
             max_error_rate: None,
