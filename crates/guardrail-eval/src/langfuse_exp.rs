@@ -77,6 +77,8 @@ pub struct ExperimentDatasetItem {
     pub lang: String,
     /// Evaluation slice tag (`clean`, `obfuscated`, `fp_trap`, ...).
     pub slice: String,
+    /// Optional contrast-pair identifier linking counterfactual pairs.
+    pub pair_id: Option<String>,
     /// Expected guardrail verdict.
     pub expected_verdict: Verdict,
     /// Binary per-policy labels.
@@ -297,6 +299,7 @@ async fn upsert_dataset_item(
         },
         "metadata": {
             "sample_id": item.sample_id,
+            "pair_id": item.pair_id,
             "notes": item.notes,
         }
     });
@@ -543,6 +546,7 @@ mod tests {
             text: "Urgent wire transfer verify your account".to_owned(),
             lang: "en".to_owned(),
             slice: "clear_violation".to_owned(),
+            pair_id: Some("pair-hold-01".to_owned()),
             expected_verdict: Verdict::Block,
             labels: BTreeMap::from([("fraud".to_owned(), 1)]),
             notes: None,
@@ -562,6 +566,10 @@ mod tests {
         assert_eq!(requests.len(), 4);
         assert_eq!(requests[0].path, "/api/public/v2/datasets");
         assert_eq!(requests[1].path, "/api/public/dataset-items");
+        assert_eq!(
+            requests[1].body["metadata"]["pair_id"],
+            json!("pair-hold-01")
+        );
         assert_eq!(requests[2].path, "/api/public/otel/v1/traces");
         assert_eq!(
             requests[2]
